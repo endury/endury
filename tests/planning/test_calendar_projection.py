@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
+from endury.intervals.client import IntervalsApiError
 from endury.intervals.models import IntervalsActivity
 from endury.planning.calendar_projection import (
     _activity_payload,
@@ -61,11 +62,19 @@ class _PairingIntervalsClient(_FakeIntervalsClient):
         *,
         fails: bool = False,
         sticks: bool = True,
+        unlisted: dict[str, IntervalsActivity | Exception] | None = None,
     ) -> None:
         super().__init__(events, activities)  # type: ignore[arg-type]
         self.pairs: list[tuple[str, int]] = []
         self._fails = fails
         self._sticks = sticks
+        self._unlisted = unlisted or {}
+
+    def get_activity(self, activity_id: str) -> IntervalsActivity:
+        found = self._unlisted[activity_id]
+        if isinstance(found, Exception):
+            raise found
+        return found
 
     def pair_activity(self, activity_id: str, event_id: int) -> IntervalsActivity:
         if self._fails:
@@ -395,7 +404,7 @@ def test_an_ambiguous_day_is_left_to_the_athlete(
     "session",
     [
         pytest.param(
-            _session(1, slot_id="s1", matched_activity_id="i999"),
+            _session(1, slot_id="s1", matched_activity_id="999"),
             id="paired-once-then-unpaired",
         ),
         pytest.param(_session(1, slot_id="s1", status="unlinked"), id="unlinked"),
@@ -409,6 +418,56 @@ def test_a_pairing_someone_undid_is_never_redone(session: SimpleNamespace) -> No
     )
 
     _fetch(client, session)
+
+    assert client.pairs == []
+
+
+@pytest.mark.parametrize(
+    "gone",
+    [
+        pytest.param(
+            _activity(1, None, type_="VirtualRide"), id="dropped-as-a-duplicate"
+        ),
+        pytest.param(IntervalsApiError(404, "not found"), id="deleted"),
+    ],
+)
+def test_a_copy_that_left_intervals_gives_way_to_the_one_that_stayed(
+    gone: IntervalsActivity | Exception,
+) -> None:
+    """Two devices recorded one ride; the copy the plan held is gone."""
+    client = _PairingIntervalsClient(
+        events=[_workout("coachie:7:s1", 555, type_="Ride")],
+        activities=[_activity(999, None, type_="Ride")],
+        unlisted={"1": gone},
+    )
+
+    overlays = _fetch(
+        client, _session(1, slot_id="s1", status="completed", matched_activity_id="1")
+    )
+
+    assert client.pairs == [("999", 555)]
+    assert overlays[1]["matched_activity_id"] == "999"
+
+
+@pytest.mark.parametrize(
+    "held",
+    [
+        pytest.param(_activity(1, None, day="2026-02-12"), id="linked-on-another-day"),
+        pytest.param(ConnectionError("unreachable"), id="read-fails"),
+    ],
+)
+def test_a_link_to_an_activity_still_on_intervals_stays(
+    held: IntervalsActivity | Exception,
+) -> None:
+    client = _PairingIntervalsClient(
+        events=[_workout("coachie:7:s1", 555)],
+        activities=[_activity(999, None)],
+        unlisted={"1": held},
+    )
+
+    _fetch(
+        client, _session(1, slot_id="s1", status="completed", matched_activity_id="1")
+    )
 
     assert client.pairs == []
 

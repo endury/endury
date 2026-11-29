@@ -20,6 +20,10 @@ behind each line is in the git history.
   another no longer keeps two copies of its data. Once a device connects, the
   account belongs to that sign-in: the others open read-only until they
   connect too.
+- A ride recorded by two devices counts for its planned session again when
+  intervals.icu keeps the other copy, or when you delete the copy it was
+  linked to. Before, the session read done without its numbers, and the ride
+  stood apart and counted twice in the week's load.
 
 ## [0.1.0]
 

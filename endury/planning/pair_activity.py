@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterable
 from datetime import date
 from typing import Any
 
-from endury.intervals.client import IntervalsClient
+from endury.intervals.client import IntervalsApiError, IntervalsClient
 from endury.intervals.fitness import activity_date
 from endury.intervals.models import (
     LOAD_ONLY_ACTIVITY_TYPES,
@@ -357,6 +357,23 @@ def _names_another_workout(
     )
 
 
+def _left_intervals(client: IntervalsClient, activity_id: str, day: str) -> bool:
+    """Whether an activity missing from ``day``'s list is gone from intervals.icu.
+
+    It is gone when deleted, or still readable on that day but dropped from
+    the list as the duplicate of another copy. One on another day is a
+    session done early or late, linked from the activity's sheet.
+    """
+    try:
+        held = client.get_activity(activity_id)
+    except IntervalsApiError as exc:
+        return exc.status_code == 404
+    except Exception:  # the calendar still renders; the link stays
+        logger.warning("Reading activity %s failed", activity_id, exc_info=True)
+        return False
+    return str(activity_date(held)) == day
+
+
 def pair_unambiguous(
     client: IntervalsClient,
     plan_id: int,
@@ -369,7 +386,10 @@ def pair_unambiguous(
     A session pairs only when its day holds exactly one open workout and
     one unpaired activity of its sport, and only if it was never paired: a
     match on record, or a manual mark, means someone undid or refused a
-    pairing, and redoing it on every calendar load would fight them. A hike
+    pairing, and redoing it on every calendar load would fight them. A match
+    whose activity left intervals.icu is no such choice: when two devices
+    recorded one ride and intervals.icu kept the other copy, or the athlete
+    deleted the one the plan held, the copy that stayed takes its place. A hike
     or walk never pairs here, so a dog walk cannot complete a run that never
     happened. Nor does an activity named after another open workout of its
     sport: the watch ran that session, on a day it was not planned for, and
@@ -391,12 +411,10 @@ def pair_unambiguous(
         for key, group in open_events.items()
         for event in group
     }
+    listed = {str(a.id) for a in activities}
     paired: dict[str, IntervalsActivity] = {}
     for session in sessions:
-        if (
-            session.status in MANUAL_OVERRIDE_STATUSES
-            or session.matched_activity_id is not None
-        ):
+        if session.status in MANUAL_OVERRIDE_STATUSES:
             continue
         found = by_external_id.get(session_external_id(plan_id, session.slot_id))
         if found is None:
@@ -406,6 +424,11 @@ def pair_unambiguous(
             continue
         activity = open_activities[key][0]
         if _names_another_workout(activity, event, open_events):
+            continue
+        held = session.matched_activity_id
+        if held is not None and (
+            str(held) in listed or not _left_intervals(client, str(held), key[0])
+        ):
             continue
         pairing = _try_pair(client, activity, event.id)
         if pairing is not None:
