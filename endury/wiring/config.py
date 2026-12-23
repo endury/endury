@@ -96,7 +96,8 @@ class CoachConfig(BaseModel):
     openrouter_data_collection: str | None = "deny"
     openrouter_zdr: bool = True
 
-    temperature: float = 0.4
+    # None sends none: the default model takes no temperature.
+    temperature: float | None = None
     # Reasoning tokens count against max_tokens, and the default model
     # reasons unasked: a full activity debrief's last call measured up to
     # 4,784 tokens, 3,961 of them reasoning. The timeout above

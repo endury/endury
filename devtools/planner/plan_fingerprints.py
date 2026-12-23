@@ -13,6 +13,11 @@ Usage:
     make run-devtool TOOL=planner_fingerprints ARGS='--rev main'
     make run-devtool TOOL=planner_fingerprints ARGS='--rev main --goal ironman'
     make run-devtool TOOL=planner_fingerprints ARGS='--rev main --all'
+    make run-devtool TOOL=planner_fingerprints ARGS='--pyodide'
+
+``--pyodide`` compares the working tree with itself instead: the plans this
+Python builds against the plans the site's Pyodide builds (under Node, from
+the copy ``make site`` staged), the runtime the athlete's browser runs.
 
 Exit code 0 = identical, 1 = changed.
 """
@@ -30,7 +35,7 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-from devtools.planner._shared.revs import PACKAGE_PRELUDE, package_at
+from devtools.planner._shared.revs import PACKAGE_PRELUDE
 from devtools.planner._shared.scenarios import SCENARIOS
 from endury.planner.sessions.menus import BLUEPRINTS
 
@@ -40,7 +45,7 @@ _DUMP_SNIPPET = (
     PACKAGE_PRELUDE
     + """
 import hashlib, json, sys
-generate_plan = _mod("planner").generate_plan
+from endury.planner import generate_plan
 from devtools.planner._shared.scenarios import SCENARIOS
 
 only = [s for s in os.environ.get("PLAN_FP_ONLY", "").split(",") if s]
@@ -102,6 +107,22 @@ def dump_worktree(repo_root: Path, only: list[str] | None = None) -> dict[str, d
     return _run_dump(repo_root, only)
 
 
+def dump_pyodide(repo_root: Path, only: list[str] | None = None) -> dict[str, dict]:
+    """Fingerprint the working tree's plans as the site's Pyodide builds them."""
+    proc = subprocess.run(
+        ["node", str(Path(__file__).with_name("pyodide_dump.mjs"))],
+        input=_DUMP_SNIPPET,
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "PLAN_FP_ONLY": ",".join(only or [])},
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"fingerprint dump failed in Pyodide:\n{proc.stderr}")
+    dump: dict[str, dict] = json.loads(proc.stdout)
+    return dump
+
+
 def dump_rev(
     repo_root: Path, rev: str, only: list[str] | None = None
 ) -> dict[str, dict]:
@@ -113,7 +134,7 @@ def dump_rev(
             str(repo_root),
             "archive",
             rev,
-            package_at(repo_root, rev),
+            "endury",
             "devtools",
         ],
         capture_output=True,
@@ -167,21 +188,32 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="compare every scenario, not only the plans a menu offers",
     )
+    parser.add_argument(
+        "--pyodide",
+        action="store_true",
+        help="compare against the site's Pyodide instead of a git rev",
+    )
     args = parser.parse_args(argv)
     repo_root = Path(__file__).resolve().parents[2]
     only = None if args.all else offered_scenarios()
     head = dump_worktree(repo_root, only)
-    changed = compare(dump_rev(repo_root, args.rev, only), head, args.goal)
+    against = "Pyodide" if args.pyodide else args.rev
+    base = (
+        dump_pyodide(repo_root, only)
+        if args.pyodide
+        else dump_rev(repo_root, args.rev, only)
+    )
+    changed = compare(base, head, args.goal)
     if args.json:
         print(
             json.dumps(
-                {"rev": args.rev, "scenarios": len(head), "changed": changed}, indent=2
+                {"rev": against, "scenarios": len(head), "changed": changed}, indent=2
             )
         )
     else:
         for name, why in changed.items():
             print(f"~ {name}: {why}")
-        print(f"{len(changed)} of {len(head)} scenario plan(s) differ from {args.rev}.")
+        print(f"{len(changed)} of {len(head)} scenario plan(s) differ from {against}.")
     return 1 if changed else 0
 
 

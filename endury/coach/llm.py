@@ -102,7 +102,7 @@ class OpenRouterClient:
         api_key: str,
         model: str,
         base_url: str = "https://openrouter.ai/api/v1",
-        temperature: float = 0.4,
+        temperature: float | None = None,
         max_tokens: int = 8000,
         timeout_s: float = 60.0,
         max_retries: int = 3,
@@ -128,6 +128,8 @@ class OpenRouterClient:
             "api_key": api_key,
             "base_url": base_url,
             "timeout": timeout_s,
+            # complete() retries; the SDK's own two retries would multiply them.
+            "max_retries": 0,
             "http_client": http_client,
             "default_headers": APP_ATTRIBUTION_HEADERS,
         }
@@ -193,9 +195,10 @@ class OpenRouterClient:
         call_kwargs: dict[str, Any] = {
             "model": model or self.model,
             "messages": messages,
-            "temperature": self.temperature,
             "max_tokens": self.max_tokens,
         }
+        if self.temperature is not None:
+            call_kwargs["temperature"] = self.temperature
         if tools:
             call_kwargs["tools"] = tools
         extra_body: dict[str, Any] = {}

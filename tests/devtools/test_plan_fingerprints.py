@@ -57,6 +57,20 @@ def test_main_exit_codes(
     assert plan_fingerprints.main(["--rev", "main", "--json"]) == 1
 
 
+def test_pyodide_flag_compares_against_the_site_runtime(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    native = {"a": _entry("1", {"s@0": 1.0})}
+    monkeypatch.setattr(plan_fingerprints, "dump_worktree", lambda _root, _only: native)
+    monkeypatch.setattr(
+        plan_fingerprints,
+        "dump_pyodide",
+        lambda _root, _only: {"a": _entry("2", {"s@0": 1.5})},
+    )
+    assert plan_fingerprints.main(["--pyodide"]) == 1
+    assert "1 of 1 scenario plan(s) differ from Pyodide." in capsys.readouterr().out
+
+
 def test_only_the_scenarios_of_plans_on_offer_are_compared_by_default() -> None:
     assert plan_fingerprints.offered_scenarios() == [
         "hm_moderate",

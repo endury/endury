@@ -33,7 +33,7 @@ help:
 	@echo "  make test-durations       - Offline pytest timing profile (serial, no coverage)"
 	@echo "  make test PYTEST_PATH=tests/planner PYTEST_ARGS='-k menu -vv' - Optional pytest narrowing"
 	@echo "  make clean                - Clean up cache and build files"
-	@echo "  make lint                 - Run linter (ruff)"
+	@echo "  make lint                 - ruff, mypy, architecture and docs checks"
 	@echo "  make format               - Format code (ruff)"
 	@echo "  make docs                 - Regenerate the generated docs (rule page, benchmark figure)"
 	@echo "  make check-arch           - Run architecture fitness checks"
@@ -186,7 +186,7 @@ serve: _require-poetry
 # Build and deploy site/ as Cloudflare Workers static assets (wrangler.jsonc:
 # the project name and custom domain). Needs `npx wrangler login` once.
 deploy: _require-clean site _require-legal
-	npx wrangler deploy
+	npx wrangler@4 deploy
 
 # The site serves its commit's source: no deploy of anything uncommitted.
 _require-clean:

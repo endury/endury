@@ -17,6 +17,11 @@ jobs:
   lint-and-test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.11 is the oldest Python supported; 3.14 is the one Pyodide runs in the browser.
+        python-version: ["3.11", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,10 +29,12 @@ jobs:
       - run: pipx install poetry==2.5.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python-version }}
           cache: poetry
       - run: make install
       - run: make lint
+        if: matrix.python-version == '3.11'
       # `make lint` fixes what ruff can and regenerates the docs; a diff means the commit was stale.
       - run: git diff --exit-code
+        if: matrix.python-version == '3.11'
       - run: make test

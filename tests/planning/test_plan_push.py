@@ -23,10 +23,6 @@ from endury.planning.commit_plan import (
     thresholds_by_sport,
 )
 from endury.planning.generate_plan import run_commit, run_generate
-from endury.planning.intervals_provider import (
-    _build_client,
-    get_intervals_client,
-)
 from endury.planning.replan_plan import replan_readback_diff, run_replan
 from endury.planning.sync_status import READBACK_PAD_DAYS
 from endury.planning.wire.requests import (
@@ -34,7 +30,6 @@ from endury.planning.wire.requests import (
     GenerateRequest,
     RaceGoalModel,
 )
-from endury.wiring.config import CoachConfig
 
 _START = "2026-03-09"  # a Monday
 _RACE = "2026-08-09"  # a Sunday
@@ -965,26 +960,3 @@ def test_plan_races_tolerates_a_broken_request_block(payload: dict) -> None:
     from endury.planning.commit_plan import plan_races
 
     assert plan_races(payload) == []
-
-
-class TestIntervalsProvider:
-    def teardown_method(self) -> None:
-        _build_client.cache_clear()
-
-    def test_a_missing_api_key_means_no_client(self) -> None:
-        assert get_intervals_client(CoachConfig(intervals_api_key=None)) is None
-
-    def test_a_configured_key_yields_one_shared_client(self) -> None:
-        config = CoachConfig(
-            intervals_api_key="secret",
-            intervals_athlete_id="i12345",
-            intervals_base_url="https://example.test/api/v1",
-        )
-
-        client = get_intervals_client(config)
-
-        assert client is not None
-        assert get_intervals_client(config) is client
-        assert client._athlete_id == "i12345"
-        assert str(client._client.base_url).startswith("https://example.test/api/v1")
-        client.close()

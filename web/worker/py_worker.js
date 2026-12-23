@@ -26,7 +26,7 @@
 
 // This file is served from site/<build-id>/worker/; the runtime sits at the
 // site root, outside the immutable build dir, like version.json below.
-const PYODIDE_URL = new URL('../../pyodide/v314.0.7/', self.location).href;
+const PYODIDE_URL = new URL('../../pyodide/v314.0.8/', self.location).href;
 const PACKAGES = [
   'numpy', 'scipy', 'cvxpy-base', 'clarabel', 'pydantic', 'httpx', 'openai', 'pyyaml',
 ];

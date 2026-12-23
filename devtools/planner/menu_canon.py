@@ -27,7 +27,7 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-from devtools.planner._shared.revs import PACKAGE_PRELUDE, package_at
+from devtools.planner._shared.revs import PACKAGE_PRELUDE
 
 # Self-contained dump program, run with cwd at either the repo root or a
 # ``git archive`` extraction so ``endury`` resolves from that directory and
@@ -38,7 +38,7 @@ _DUMP_SNIPPET = (
     + """
 import dataclasses, enum, json, sys
 from collections.abc import Mapping
-_menus = _mod("planner.sessions.menus")
+import endury.planner.sessions.menus as _menus
 BLUEPRINTS, MAINTENANCE_MENUS = _menus.BLUEPRINTS, _menus.MAINTENANCE_MENUS
 
 def key(k):
@@ -99,7 +99,7 @@ def dump_worktree(repo_root: Path) -> dict[str, object]:
 def dump_rev(repo_root: Path, rev: str) -> dict[str, object]:
     """Canonical menus at git *rev* via ``git archive``."""
     archive = subprocess.run(
-        ["git", "-C", str(repo_root), "archive", rev, package_at(repo_root, rev)],
+        ["git", "-C", str(repo_root), "archive", rev, "endury"],
         capture_output=True,
         check=False,
     )

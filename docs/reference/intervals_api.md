@@ -30,8 +30,12 @@ is the source of truth for the exact field lists (`_ACTIVITY_FIELDS` in
   The reply names no expiry and no refresh token. `DELETE /disconnect-app`
   with the bearer withdraws it. Redirect URIs are exact, no wildcards; a
   registered `http://localhost` matches any port.
-- Rate limits: 5,000/day, 2,500/15min, 10/sec — irrelevant at our volume, but honor
-  `429` + `Retry-After` with a single retry.
+- Rate limits: an API key gets 5,000/day and 2,500 per rolling 15 min. A Connect
+  (OAuth) session shares one quota across every athlete of the app: 100 a day per
+  user (minimum 5,000, maximum 50,000), and 1/8 of that per 15 min (minimum
+  2,500). 10/sec per IP either way. Honor `429` + `Retry-After` with a single retry.
+- The API terms (<https://www.intervals.icu/api-terms/>, in force 2026-12-31) ask
+  apps for multiple users to use OAuth, and to credit Garmin for Garmin data.
 
 ## Reads
 

@@ -195,6 +195,19 @@ async def test_complete_without_data_policy_sends_no_extra_body():
 
 
 @pytest.mark.asyncio
+async def test_complete_sends_a_temperature_only_when_one_is_set():
+    client, completions = _make_client()
+    completions.set_result(_response(content="ok"))
+    await client.complete([{"role": "user", "content": "x"}])
+    assert "temperature" not in completions.calls[-1]
+
+    client, completions = _make_client(temperature=0.4)
+    completions.set_result(_response(content="ok"))
+    await client.complete([{"role": "user", "content": "x"}])
+    assert completions.calls[-1]["temperature"] == 0.4
+
+
+@pytest.mark.asyncio
 async def test_complete_no_usage_yields_none_metadata():
     client, completions = _make_client()
     completions.set_result(_response(content="ok", usage=None))
@@ -299,6 +312,8 @@ def test_first_call_builds_the_real_sdk_without_client():
         client._sdk()
     sdk_cls.assert_called_once()
     assert sdk_cls.call_args.kwargs["http_client"] is None
+    # The client retries itself; the SDK's own two would multiply them.
+    assert sdk_cls.call_args.kwargs["max_retries"] == 0
     assert sdk_cls.call_args.kwargs["default_headers"] == {
         "HTTP-Referer": "https://endury.app",
         "X-Title": "Endury",

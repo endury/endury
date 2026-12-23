@@ -72,11 +72,11 @@ RUNTIME_LICENSES = REPO_ROOT / "devtools" / "site" / "runtime_licenses"
 #: The core files by release: Pyodide's lock does not hash them. A version bump
 #: in py_worker.js stops the build until its digests are added here.
 PYODIDE_CORE_SHA256 = {
-    "314.0.7": {
-        "pyodide.mjs": "6f1d60f7bf529beb300f0f47983c921d3982363640ba20af0e38efdddbc66109",
-        "pyodide.asm.mjs": "f7cdc8ece80678ceb712f8e65ebe6d3a83203a180c399865f49612a051693635",
-        "pyodide.asm.wasm": "cc36e3cab04fdfc9a63ff13eb52eae2b911bf46c025cc7b281f394bd3de1d5e6",
-        "python_stdlib.zip": "fa1957e5777068fc4f7437f96d860ae2fbe9c19732ba06c84e004ec16dd7dd7a",
+    "314.0.8": {
+        "pyodide.mjs": "1bb8cc14f9405aaa7cd4e00c12edd0a8539de9cc026618d6ee5a9663f367dc70",
+        "pyodide.asm.mjs": "22514b8be6980e28a02c8b1d6387ce8dfe666fc4edf8d547cff5dce29ff4d972",
+        "pyodide.asm.wasm": "e14d49ceca9b4a0e274ea918f3a898de2d3880b6e5573a6cfe1a2267ecc70329",
+        "python_stdlib.zip": "2bd3394a145bfbbe5bbc9d9d6ab9136abbb986c6fef6c142b3a2962227aa5c28",
         "pyodide-lock.json": "5dc2fc119108bc148c7457dc86e7675b5c87e1cafd420b9c34c1eaef7b36c010",
     },
 }
@@ -91,7 +91,7 @@ PYODIDE_CORE = (
 
 # Relative .css/.js references in index.html — see module docstring.
 _ASSET_REF = re.compile(r'\b(href|src)="(?!https?:|/)([^"]+\.(?:css|js))"')
-# The worker's pins: `.../pyodide/v314.0.7/` and `const PACKAGES = [...]`.
+# The worker's pins: `.../pyodide/v314.0.8/` and `const PACKAGES = [...]`.
 _PYODIDE_VERSION = re.compile(r"pyodide/v(\d+\.\d+\.\d+)/")
 _PACKAGES = re.compile(r"const PACKAGES = \[([^\]]*)\]")
 

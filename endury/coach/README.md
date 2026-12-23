@@ -30,7 +30,8 @@ id come from Settings into `CoachConfig` at boot.
   reply's token limit. Never `"none"`, which some models reject.
 - `openrouter_data_collection` defaults to `"deny"` and `openrouter_zdr`
   to true, so a turn goes only to endpoints OpenRouter lists as not
-  collecting it and as keeping no data. A model with no such endpoint gets a
+  collecting it and as keeping no data (for a model other than the default,
+  that can include endpoints that keep content to check for abuse). A model with no such endpoint gets a
   clear error. The page sends nothing until the athlete ticks the chat
   consent in Settings.
 - The system message carries a prompt-cache breakpoint on its context

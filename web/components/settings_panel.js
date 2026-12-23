@@ -42,7 +42,8 @@ const CHAT_CONSENT = 'I agree that my messages, the recent conversation and the 
   + 'such as sleep, resting heart rate, HRV, weight and any injury or illness I mention — go to '
   + 'OpenRouter (USA) and on to the company that runs the AI model: for Endury’s default, Google or '
   + 'Amazon, in the US, the EU or elsewhere. Endury asks for services listed as keeping no data, which '
-  + 'rests on OpenRouter’s lists. The USA may protect my data less, including from access by '
+  + 'rests on OpenRouter’s lists; for another AI model than the default, those can keep content to '
+  + 'check for abuse. The USA may protect my data less, including from access by '
   + 'authorities. A copy of the chat and the coach’s memory stays in unencrypted notes on my '
   + 'intervals.icu account. Chat is for adults (18+). Clearing the key, or Forget my keys, stops it.';
 const CONSENT_LAPSED = 'Chat is off until you tick this box: what it says has changed since you agreed.';

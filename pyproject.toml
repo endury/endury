@@ -21,11 +21,20 @@ packages = [{include = "endury"}]
 
 [tool.poetry.dependencies]
 python = "^3.11"
-pydantic = "^2.6.0"
-openai = "^2.24.0"
-cvxpy = "^1.8.2"
-httpx = "^0.28.1"
-pyyaml = "^6.0"
+# The browser takes these from Pyodide's lock (web/worker/py_worker.js pins the
+# release), so they are pinned to its versions and move with a Pyodide bump.
+pydantic = "2.12.5"
+openai = "2.30.0"
+cvxpy = "1.8.2"
+httpx = "0.28.1"
+pyyaml = "6.0.3"
+numpy = "2.4.6"
+# scipy 1.18 needs Python 3.12; on 3.11 the last release that installs.
+scipy = [
+    {version = "1.18.0", python = ">=3.12"},
+    {version = "1.17.1", python = "<3.12"},
+]
+clarabel = "0.11.1"
 
 [tool.poetry.group.dev.dependencies]
 ruff = ">=0.15.4,<0.18.0"
@@ -110,6 +119,7 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 pythonpath = ["."]
 markers = [
     "analytics: zone-analysis and race-prediction tests",

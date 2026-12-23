@@ -97,9 +97,11 @@ results of the lookups the coach makes. GPS tracks reach it only as distances
 from a shared point.
 
 Endury asks OpenRouter to avoid providers it lists as collecting the content
-and to use only endpoints it lists as keeping no data. That rests on OpenRouter's
-lists, which it calls its best knowledge, and a provider may still keep flagged
-content under its own terms. Each call also names Endury as the calling app, which
+and to use only endpoints it lists as keeping no data. For an AI model other than
+Endury's default, that list can include endpoints that keep content to check for
+abuse, unless your OpenRouter privacy settings say "ZDR only". All of this rests
+on OpenRouter's lists, which it calls its best knowledge, and OpenRouter or a
+provider may still keep flagged content under its own terms. Each call also names Endury as the calling app, which
 OpenRouter may show in its public rankings. Chat is for adults. Clearing the
 key, or **Forget my keys**, stops it. With no OpenRouter key, nothing goes there.
 

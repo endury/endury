@@ -16,7 +16,7 @@ const STORAGE_KEY = 'endury.settings';
 
 /* Raise when what chat sends, or where it goes, materially changes: the key
    stays in this browser, but chat is off until the athlete ticks the box again. */
-export const CHAT_CONSENT_VERSION = '2';
+export const CHAT_CONSENT_VERSION = '3';
 export const hasChatConsent = (settings) => settings.chat_consent === CHAT_CONSENT_VERSION;
 
 export const SETTINGS_FIELDS = [

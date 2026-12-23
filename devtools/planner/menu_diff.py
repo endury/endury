@@ -27,7 +27,7 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-from devtools.planner._shared.revs import PACKAGE_PRELUDE, package_at
+from devtools.planner._shared.revs import PACKAGE_PRELUDE
 
 # Self-contained dump program run via ``python -c`` with cwd at either
 # the repo root (working tree) or a ``git archive`` extraction (base
@@ -38,8 +38,8 @@ _DUMP_SNIPPET = (
     PACKAGE_PRELUDE
     + """
 import json, sys
-AmbitionLevel = _mod("planner.foundations.types").AmbitionLevel
-_menus = _mod("planner.sessions.menus")
+from endury.planner.foundations.types import AmbitionLevel
+import endury.planner.sessions.menus as _menus
 BLUEPRINTS, get_session_menu = _menus.BLUEPRINTS, _menus.get_session_menu
 
 FIELDS = (
@@ -106,7 +106,7 @@ def dump_worktree(repo_root: Path) -> dict[str, list[dict]]:
 def dump_rev(repo_root: Path, rev: str) -> dict[str, list[dict]]:
     """Fingerprint the menus at git *rev* via ``git archive``."""
     archive = subprocess.run(
-        ["git", "-C", str(repo_root), "archive", rev, package_at(repo_root, rev)],
+        ["git", "-C", str(repo_root), "archive", rev, "endury"],
         capture_output=True,
         check=False,
     )

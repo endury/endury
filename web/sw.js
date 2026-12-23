@@ -8,9 +8,9 @@
    - everything else — intervals.icu, OpenRouter — is left alone: that
      traffic carries the athlete's keys and data and is never cached. */
 
-const PYODIDE_PATH = /\/pyodide\/v314\.0\.7\//;
+const PYODIDE_PATH = /\/pyodide\/v314\.0\.8\//;
 const BUNDLE_PATH = /\/py\/endury-[0-9a-f]{12}\.zip$/;
-const RUNTIME_CACHE = 'endury-runtime-v314.0.7';
+const RUNTIME_CACHE = 'endury-runtime-v314.0.8';
 const BUNDLE_CACHE = 'endury-bundle';
 const SITE_CACHE = 'endury-site';
 const OWN_CACHES = new Set([RUNTIME_CACHE, BUNDLE_CACHE, SITE_CACHE]);

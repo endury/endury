@@ -109,7 +109,6 @@ points at `create_plan`.
 | `activity_views.py` | The debrief and intensity-trace views, read live. |
 | `coach_brief.py` | The plan summary in the coach's system context after a commit. |
 | `commit_note.py` | The memory note a commit leaves. |
-| `intervals_provider.py` | An `IntervalsClient`, or `None` without a key, so every flow degrades instead of raising. |
 | `no_plan.py` | The shared no-active-plan message. |
 | `wire/` | The pydantic request models and the serialisers: sessions, steps, weeks, macro, inputs, races. |
 

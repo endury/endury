@@ -11,6 +11,9 @@ updates:
       - dependency-name: "cvxpy"
       - dependency-name: "httpx"
       - dependency-name: "pyyaml"
+      - dependency-name: "numpy"
+      - dependency-name: "scipy"
+      - dependency-name: "clarabel"
     groups:
       python-dependencies:
         update-types:
