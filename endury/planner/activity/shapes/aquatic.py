@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 
 from endury.planner.activity.config import (
     DEFAULT_SWIM_CSS_SEC_PER_100M,
@@ -253,6 +254,60 @@ def _swim_meters_tss(
     )
 
 
+def _rep_steps(
+    count: int,
+    meters: float,
+    *,
+    pace: float,
+    targets: tuple[TargetDef, TargetDef],
+    description: str | None,
+    rest_seconds: float,
+) -> list[WorkoutStep]:
+    """Return *count* equal reps, each followed by a timed wall rest.
+
+    Args:
+        count: How many times the rep is swum.
+        meters: Metres per rep.
+        pace: Pace in sec/100 m, for the rep's expected time.
+        targets: Primary target and RPE backstop.
+        description: Athlete-facing note on the rep.
+        rest_seconds: Wall rest after every rep; 0 for none.
+
+    Returns:
+        A ``repeat`` block, or the bare rep and its rest for a single one.
+    """
+    seconds = meters * pace / 100.0
+    zone, rpe = targets
+    rep = [
+        WorkoutStep(
+            type="interval",
+            duration=_dur_meters(meters, seconds=seconds),
+            target=zone,
+            secondary_target=rpe,
+            description=description,
+        )
+    ]
+    if rest_seconds:
+        rep.append(
+            WorkoutStep(
+                type="rest",
+                duration=_dur_seconds(rest_seconds),
+                target=_open_target(),
+                description=SWIM_OPEN_REST_CUE,
+            )
+        )
+    if count == 1:
+        return rep
+    return [
+        WorkoutStep(
+            type="repeat",
+            duration=_dur_seconds(count * (seconds + rest_seconds)),
+            iterations=count,
+            steps=rep,
+        )
+    ]
+
+
 # ---------------------------------------------------------------------------
 # SwimLinearDistanceActivity
 # ---------------------------------------------------------------------------
@@ -286,6 +341,24 @@ class SwimLinearDistanceActivity(ActivityDefinition):
     #: (±100 m), each followed by a wall rest, without changing the
     #: session's distance or load.
     max_rep_meters: int | None = None
+    #: A race-effort set between the warm-up and the main set, a wall rest
+    #: after each rep. The length of the session moves the main set; a card
+    #: too short for the whole set drops race reps, down to one. No reps,
+    #: no set.
+    race_reps: int = 0
+    race_rep_meters: int = 0
+    if_race: float = 1.0
+    race_rpe: int = 5
+    race_description: str | None = None
+
+    @property
+    def _fixed_meters(self) -> int:
+        """Metres the card swims outside its main set."""
+        return (
+            self.warmup_meters
+            + self.race_reps * self.race_rep_meters
+            + self.cooldown_meters
+        )
 
     @property
     def _resolved_if_warmup(self) -> float:
@@ -320,12 +393,17 @@ class SwimLinearDistanceActivity(ActivityDefinition):
         )
 
     def _blocks(self, main_meters: float) -> list[tuple[float, float]]:
-        """Return ``(metres, intensity factor)`` for warm-up, main set and cool-down."""
-        return [
+        """Return ``(metres, intensity factor)`` per block, in swim order."""
+        blocks = [
             (float(self.warmup_meters), self._resolved_if_warmup),
             (main_meters, self.intensity_factor),
             (float(self.cooldown_meters), self._resolved_if_cooldown),
         ]
+        if self.race_reps:
+            blocks.insert(
+                1, (float(self.race_reps * self.race_rep_meters), self.if_race)
+            )
+        return blocks
 
     def _block_tss(
         self, meters: float, if_value: float, resolver: ResolverProtocol | None
@@ -366,9 +444,10 @@ class SwimLinearDistanceActivity(ActivityDefinition):
         return (main_meters + rep_cap - 1) // rep_cap
 
     def _rest_minutes(self, main_meters: int) -> float:
-        """Return the wall rest a main set takes: one after each rep of a split set."""
+        """Return the card's wall rest: one after each race rep and split-set rep."""
         reps = self._rep_count(main_meters)
-        return (reps if reps > 1 else 0) * SWIM_SPLIT_REST_SECONDS / 60.0
+        rests = self.race_reps + (reps if reps > 1 else 0)
+        return rests * SWIM_SPLIT_REST_SECONDS / 60.0
 
     def _card_minutes(
         self, main_meters: int, resolver: ResolverProtocol | None
@@ -385,7 +464,8 @@ class SwimLinearDistanceActivity(ActivityDefinition):
 
         The inverse of :meth:`tss_from_duration`, so the hours the session
         generator books for a metre-authored swim build a card of those
-        metres (R-SESS-B-006).
+        metres (R-SESS-B-006). A distance 100 m short of one more race rep
+        builds the card with that rep, 100 m longer.
 
         Args:
             meters: Total session distance, warm-up and cool-down included.
@@ -394,36 +474,53 @@ class SwimLinearDistanceActivity(ActivityDefinition):
         Returns:
             Session minutes, every block at its own pace, wall rests included.
         """
-        return self._card_minutes(
-            meters - self.warmup_meters - self.cooldown_meters, resolver
-        )
+        card, _ = self._fit(lambda card: meters - card._fixed_meters)
+        return card._card_minutes(meters - card._fixed_meters, resolver)
+
+    def _fit(
+        self, raw_main: Callable[[SwimLinearDistanceActivity], float]
+    ) -> tuple[SwimLinearDistanceActivity, int]:
+        """Return the card with the race reps the session has room for.
+
+        Args:
+            raw_main: The metres a card leaves its main set, below zero when
+                its other blocks alone are longer than the session.
+
+        Returns:
+            The card and its main set in metres.
+        """
+        card = self
+        while card.race_reps > 1 and raw_main(card) < SWIM_STEP_METERS:
+            card = replace(card, race_reps=card.race_reps - 1)
+        return card, card._quantize_main(raw_main(card))
 
     def _quantize_main(self, raw_meters: float) -> int:
         """Round a main set so the session totals a whole 100 m; it keeps 100 m."""
-        fixed = self.warmup_meters + self.cooldown_meters
+        fixed = self._fixed_meters
         return max(
             _round_to_100m(fixed + raw_meters) - fixed, SWIM_TOTAL_GRANULARITY_METERS
         )
 
-    def _main_meters(
+    def _card_at(
         self, target_tss: float, resolver: ResolverProtocol | None = None
-    ) -> int:
-        """Return the main-set distance whose card lands on *target_tss*.
+    ) -> tuple[SwimLinearDistanceActivity, int]:
+        """Return the card and the main-set distance that land on *target_tss*.
 
         TSS is linear in metres at a fixed intensity, so the main set swims
-        the load the target leaves after the warm-up and cool-down at the
-        main set's TSS per metre.
+        the load the target leaves after the other blocks at the main set's
+        TSS per metre.
 
         Args:
             target_tss: Desired session TSS.
             resolver: Optional threshold resolver for CSS personalization.
 
         Returns:
-            Main-set distance in metres; the session totals a whole 100 m.
+            The card and its main set in metres; the session totals a whole
+            100 m.
         """
         tss = _clamp_swim_target(self, target_tss, resolver)
         per_meter = self._block_tss(1.0, self.intensity_factor, resolver)
-        return self._quantize_main((tss - self._card_tss(0.0, resolver)) / per_meter)
+        return self._fit(lambda card: (tss - card._card_tss(0.0, resolver)) / per_meter)
 
     def project_target_tss(
         self,
@@ -459,6 +556,13 @@ class SwimLinearDistanceActivity(ActivityDefinition):
             if lower <= tss <= upper
         ]
 
+        if self.race_reps > 1 and (not candidates or target_tss < min(candidates)):
+            return replace(self, race_reps=self.race_reps - 1).project_target_tss(
+                target_tss,
+                lower_bound_tss=lower,
+                upper_bound_tss=upper,
+                resolver=resolver,
+            )
         if not candidates:
             return min(max(target_tss, lower), upper)
 
@@ -470,7 +574,8 @@ class SwimLinearDistanceActivity(ActivityDefinition):
         """Compute the card's wall clock, wall rests included."""
         if self._is_rest_target(target_tss):
             return 0.0
-        return self._card_minutes(self._main_meters(target_tss, resolver), resolver)
+        card, main_meters = self._card_at(target_tss, resolver)
+        return card._card_minutes(main_meters, resolver)
 
     def achieved_tss(
         self, target_tss: float, resolver: ResolverProtocol | None = None
@@ -478,7 +583,8 @@ class SwimLinearDistanceActivity(ActivityDefinition):
         """Compute the card's TSS after 100 m distance quantization."""
         if self._is_rest_target(target_tss):
             return 0.0
-        return self._card_tss(float(self._main_meters(target_tss, resolver)), resolver)
+        card, main_meters = self._card_at(target_tss, resolver)
+        return card._card_tss(float(main_meters), resolver)
 
     def _main_steps(
         self,
@@ -530,37 +636,30 @@ class SwimLinearDistanceActivity(ActivityDefinition):
         rest_seconds = SWIM_SPLIT_REST_SECONDS if reps > 1 else 0.0
         steps: list[WorkoutStep] = []
         for count, meters in segments:
-            seconds = float(meters) * pace_main / 100.0
-            rep = [
-                WorkoutStep(
-                    type="interval",
-                    duration=_dur_meters(float(meters), seconds=seconds),
-                    target=main_zone,
-                    secondary_target=main_rpe,
+            steps.extend(
+                _rep_steps(
+                    count,
+                    float(meters),
+                    pace=pace_main,
+                    targets=(main_zone, main_rpe),
                     description=self.step_description,
+                    rest_seconds=rest_seconds,
                 )
-            ]
-            if rest_seconds:
-                rep.append(
-                    WorkoutStep(
-                        type="rest",
-                        duration=_dur_seconds(rest_seconds),
-                        target=_open_target(),
-                        description=SWIM_OPEN_REST_CUE,
-                    )
-                )
-            if count == 1:
-                steps.extend(rep)
-            else:
-                steps.append(
-                    WorkoutStep(
-                        type="repeat",
-                        duration=_dur_seconds(count * (seconds + rest_seconds)),
-                        iterations=count,
-                        steps=rep,
-                    )
-                )
+            )
         return steps
+
+    def _race_steps(self, resolver: ResolverProtocol | None) -> list[WorkoutStep]:
+        """Return the race-effort set, or nothing for a card without one."""
+        if not self.race_reps:
+            return []
+        return _rep_steps(
+            self.race_reps,
+            float(self.race_rep_meters),
+            pace=self._pace_at_if(self.if_race, resolver),
+            targets=_swim_zone_target(self.if_race, self.race_rpe, resolver),
+            description=self.race_description,
+            rest_seconds=SWIM_SPLIT_REST_SECONDS,
+        )
 
     def build(
         self, target_tss: float, resolver: ResolverProtocol | None = None
@@ -568,7 +667,7 @@ class SwimLinearDistanceActivity(ActivityDefinition):
         """Build swim workout with meter-based steps."""
         if self._is_rest_target(target_tss):
             return _rest_workout(self.key)
-        main_meters = self._main_meters(target_tss, resolver)
+        card, main_meters = self._card_at(target_tss, resolver)
         pace_main = self._pace_sec_per_100m(resolver)
         wu_pace = self._pace_at_if(self._resolved_if_warmup, resolver)
         cd_pace = self._pace_at_if(self._resolved_if_cooldown, resolver)
@@ -603,6 +702,7 @@ class SwimLinearDistanceActivity(ActivityDefinition):
                 target=wu_target,
                 description=wu_description,
             ),
+            *card._race_steps(resolver),
             *self._main_steps(main_meters, pace_main, main_zone, main_rpe),
             WorkoutStep(
                 type="cooldown",
@@ -622,18 +722,16 @@ class SwimLinearDistanceActivity(ActivityDefinition):
         """Return ``(minutes, intensity factor)`` per segment, in order."""
         if self._is_rest_target(target_tss):
             return []
-        return self._card_segments(
-            float(self._main_meters(target_tss, resolver)), resolver
-        )
+        card, main_meters = self._card_at(target_tss, resolver)
+        return card._card_segments(float(main_meters), resolver)
 
     def tss_from_duration(
         self, duration_minutes: float, resolver: ResolverProtocol | None = None
     ) -> float | None:
         """Derive TSS from target duration for a linear-distance swim.
 
-        The main set swims what the duration leaves after the warm-up and
-        cool-down, each at its own pace, and after the wall rests its reps
-        take.
+        The main set swims what the duration leaves after the other blocks,
+        each at its own pace, and after the card's wall rests.
 
         Args:
             duration_minutes: Desired total session duration in minutes.
@@ -645,15 +743,19 @@ class SwimLinearDistanceActivity(ActivityDefinition):
         if duration_minutes <= 0.0:
             return 0.0
         meters_per_minute = PACE_DISTANCE_TO_MINUTES / self._pace_sec_per_100m(resolver)
-        fixed_minutes = sum(
-            minutes for minutes, _ in self._card_segments(0.0, resolver)
-        )
-        raw_main = (duration_minutes - fixed_minutes) * meters_per_minute
-        # The wall rests take time but cover no distance.
-        raw_main -= (
-            self._rest_minutes(self._quantize_main(raw_main)) * meters_per_minute
-        )
-        return self._card_tss(float(self._quantize_main(raw_main)), resolver)
+
+        def raw_main(card: SwimLinearDistanceActivity) -> float:
+            fixed_minutes = sum(
+                minutes for minutes, _ in card._card_segments(0.0, resolver)
+            )
+            raw = (duration_minutes - fixed_minutes) * meters_per_minute
+            # The wall rests take time but cover no distance.
+            return raw - (
+                card._rest_minutes(card._quantize_main(raw)) * meters_per_minute
+            )
+
+        card, main_meters = self._fit(raw_main)
+        return card._card_tss(float(main_meters), resolver)
 
 
 # ---------------------------------------------------------------------------

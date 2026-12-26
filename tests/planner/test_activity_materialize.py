@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -20,6 +21,7 @@ from endury.planner.activity.materialize import (
     materialized_swim_meters,
     workout_total_meters,
 )
+from endury.planner.activity.sets import SET_SCHEMES, with_set
 from endury.planner.foundations.types import ActivityFamily, ActivityKey
 from endury.planner.sessions.session_generator import _swim_minutes
 from endury.training.load import LoadMetricContext
@@ -97,28 +99,29 @@ class TestMaterializedSwimMeters:
         assert materialized_swim_meters(act, 1.0, None) is None
 
     @pytest.mark.parametrize(
-        "key",
+        ("key", "meters"),
         [
-            ActivityKey.SWIM_ENDURANCE,
-            ActivityKey.SWIM_LONG,
-            ActivityKey.SWIM_RECOVERY,
-            ActivityKey.SWIM_PULL,
-            ActivityKey.SWIM_KICK,
+            (ActivityKey.SWIM_ENDURANCE, 1000),
+            (ActivityKey.SWIM_LONG, 1000),
+            (ActivityKey.SWIM_LONG_RACE_PACE, 3000),
+            (ActivityKey.SWIM_RECOVERY, 1000),
+            (ActivityKey.SWIM_PULL, 1000),
+            (ActivityKey.SWIM_KICK, 1000),
         ],
     )
     def test_continuous_swim_without_css_renders_the_menu_metres(
-        self, key: ActivityKey
+        self, key: ActivityKey, meters: int
     ) -> None:
         # The generator budgets a metre-authored swim at the default CSS, so
         # a card built without an athlete CSS must swim at that same pace:
         # a 1,000 m menu slot renders 1,000 m, not a faster swimmer's 1,300 m.
         act = get_activity(key)
-        hours = _swim_minutes(key, 1000, DEFAULT_SWIM_CSS_SEC_PER_100M) / 60.0
+        hours = _swim_minutes(key, meters, DEFAULT_SWIM_CSS_SEC_PER_100M) / 60.0
         at_default = LoadMetricContext(
             swim_css_sec_per_100m=DEFAULT_SWIM_CSS_SEC_PER_100M
         )
-        assert materialized_swim_meters(act, hours, at_default) == 1000
-        assert materialized_swim_meters(act, hours, None) == 1000
+        assert materialized_swim_meters(act, hours, at_default) == meters
+        assert materialized_swim_meters(act, hours, None) == meters
 
 
 class TestActivityDisplayName:
@@ -150,8 +153,129 @@ class TestActivityBrief:
         monkeypatch.setitem(ACTIVITY_BRIEFS, ActivityKey.RUN_EASY, "Jog it.")
         assert activity_brief(ActivityKey.RUN_EASY, ActivityFamily.EASY) == "Jog it."
 
+    def test_the_long_brick_is_the_calm_end_of_race_effort(self) -> None:
+        """The brief and the step say the same of a heart-rate-led steady run."""
+        workout = get_activity(ActivityKey.RUN_BRICK_LONG).build(80.0)
+        (run,) = [s for s in workout.steps if s.type == "interval"]
+        for text in (ACTIVITY_BRIEFS[ActivityKey.RUN_BRICK_LONG], run.description):
+            assert text is not None
+            assert "calm end of full-distance race effort" in text
+
     def test_family_intent_is_the_fallback_accessor(self) -> None:
         assert family_intent(ActivityFamily.TEST) == FAMILY_BRIEFS[ActivityFamily.TEST]
+
+
+_NUMBER_WORDS = {
+    word: value
+    for value, word in enumerate(
+        "one two three four five six seven eight nine ten".split(), 1
+    )
+}
+_NUMBER = rf"\d+|{'|'.join(_NUMBER_WORDS)}"
+#: "5-6 minutes", "three-to-five-minute", "one continuous block", "200-400 m".
+_SET_CLAIM = re.compile(
+    rf"\b({_NUMBER})(?:(?:-to-|-)({_NUMBER}))?[ -](?:continuous |sustained )?"
+    r"(minute|second|m|block|step|time)s?\b(?! or several)",
+    re.IGNORECASE,
+)
+
+
+def _set_claims(brief: str) -> list[tuple[str, float, float]]:
+    """What a brief says about its set, as ``(unit, low, high)``."""
+
+    def number(text: str) -> float:
+        return float(_NUMBER_WORDS.get(text.lower()) or text)
+
+    return [
+        (unit.lower(), number(low), number(high or low))
+        for low, high, unit in _SET_CLAIM.findall(brief)
+    ]
+
+
+def _leaves(steps: list[WorkoutStep]) -> list[WorkoutStep]:
+    """Every step of a workout in the order it is done, repeats expanded."""
+    out: list[WorkoutStep] = []
+    for step in steps:
+        if step.type == "repeat":
+            out.extend(_leaves(step.steps or []) * (step.iterations or 1))
+        else:
+            out.append(step)
+    return out
+
+
+def _set_figures(workout: StructuredWorkout) -> dict[str, set[float]]:
+    """The figures a card's set holds, by the unit a brief would name them in."""
+    leaves = _leaves(workout.steps)
+    work = [s for s in leaves if s.type == "interval"]
+    rests = [s for s in leaves if s.type in {"rest", "recovery"}]
+    # A rep that is a set of its own: the over-unders swing inside each rep.
+    cycles = [
+        inner
+        for s in workout.steps
+        for inner in s.steps or []
+        if inner.type == "repeat"
+    ]
+    return {
+        "minute": {
+            round((s.duration.value_seconds or 0.0) / 60.0, 2)
+            for s in work
+            if s.duration
+        },
+        "m": {s.duration.value_meters or 0.0 for s in work if s.duration},
+        "second": {s.duration.value_seconds or 0.0 for s in rests if s.duration},
+        "block": {float(len(work))},
+        "step": {float(len(work))},
+        "time": {float(s.iterations or 1) for s in cycles},
+    }
+
+
+class TestBriefFitsEverySet:
+    """One brief stands above every set of its session type."""
+
+    @pytest.mark.parametrize("key", list(SET_SCHEMES))
+    def test_a_brief_names_no_figure_one_of_its_sets_does_not_build(
+        self, key: ActivityKey
+    ) -> None:
+        first = get_activity(key)
+        shortest = first.duration_minutes_exact(first.tss_min)
+        longest = first.duration_minutes_exact(first.tss_max)
+        for unit, low, high in _set_claims(ACTIVITY_BRIEFS[key]):
+            for number in range(len(SET_SCHEMES[key]) + 1):
+                card = with_set(first, number)
+                for share in (0.0, 0.25, 0.5, 0.75, 1.0):
+                    minutes = shortest + share * (longest - shortest)
+                    tss = assignment_target_tss(card, minutes / 60.0, None)
+                    built = _set_figures(card.build(tss))[unit]
+                    assert any(low <= value <= high for value in built), (
+                        f"set {number} at {minutes:.0f} min holds {sorted(built)}, "
+                        f"the brief says {low:g}-{high:g} {unit}"
+                    )
+
+    @pytest.mark.parametrize(
+        "key", [key for key, sets in SET_SCHEMES.items() if "shape" in sets[0]]
+    )
+    def test_a_continuous_card_with_block_sets_says_so(self, key: ActivityKey) -> None:
+        assert "one block or several" in ACTIVITY_BRIEFS[key]
+
+    @pytest.mark.parametrize(
+        ("key", "phrase"),
+        [
+            # The riding between its blocks is steady endurance effort.
+            (ActivityKey.BIKE_LONG_SWEET_SPOT, "easy"),
+            # Its third set is reps of 8-14 minutes.
+            (ActivityKey.BIKE_SWEET_SPOT, "long reps"),
+            # The gaps are a quarter of an hour, shorter than the blocks.
+            (ActivityKey.BIKE_LONG_IM_RACE_PACE, "long steady"),
+            # The Ironman's recovery weeks swim it for over an hour.
+            (ActivityKey.SWIM_RECOVERY, "short"),
+            # A shortened swim keeps a single rep of its race-effort set.
+            (ActivityKey.SWIM_LONG_RACE_PACE, "reps"),
+        ],
+    )
+    def test_a_brief_does_not_misname_its_session(
+        self, key: ActivityKey, phrase: str
+    ) -> None:
+        assert phrase not in ACTIVITY_BRIEFS[key].lower()
 
 
 class TestStructuredWorkoutJson:

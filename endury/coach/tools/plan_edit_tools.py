@@ -403,8 +403,9 @@ def make_plan_edit_tools(
         * When ``first_week`` is not null, state ``resume_date`` and that
           the first week back is reduced, quoting
           ``first_week.totals.actual_percent`` — the realized cut, never
-          the requested 40. Null means nothing was replanned: say that
-          instead.
+          the requested 40. When ``first_week.status`` is "empty" the
+          week stays as planned: relay ``first_week.message`` instead.
+          Null means nothing was replanned: say that instead.
         * ``ad_hoc``, when not null, names every workout it removed
           (``status`` "ok") or will remove on apply (``status``
           "preview") — relay that list either way, before the athlete

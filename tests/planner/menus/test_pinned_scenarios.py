@@ -111,10 +111,10 @@ def test_ironman_long_bike_carries_state_across_base_build():
     )
 
 
-def test_ironman_long_run_state_shared_across_run_long_progression():
-    """RUN_LONG and RUN_LONG_PROGRESSION share IM_LONG_RUN state.
+def test_ironman_long_run_state_shared_across_run_long_im_progression():
+    """RUN_LONG and RUN_LONG_IM_PROGRESSION share IM_LONG_RUN state.
 
-    The first RUN_LONG_PROGRESSION week in BUILD should not regress
+    The first RUN_LONG_IM_PROGRESSION week in BUILD should not regress
     below the preceding RUN_LONG week.
     """
     sessions = _ironman_competitive_24wk_sessions()
@@ -123,30 +123,30 @@ def test_ironman_long_run_state_shared_across_run_long_progression():
             s
             for s in sessions
             if s.activity_key
-            in (ActivityKey.RUN_LONG, ActivityKey.RUN_LONG_PROGRESSION)
+            in (ActivityKey.RUN_LONG, ActivityKey.RUN_LONG_IM_PROGRESSION)
         ),
         key=lambda s: s.week,
     )
-    # Find the first RUN_LONG_PROGRESSION week.
+    # Find the first RUN_LONG_IM_PROGRESSION week.
     first_prog_idx = next(
         (
             i
             for i, s in enumerate(runs)
-            if s.activity_key == ActivityKey.RUN_LONG_PROGRESSION
+            if s.activity_key == ActivityKey.RUN_LONG_IM_PROGRESSION
         ),
         None,
     )
     assert first_prog_idx is not None, (
-        "pinned 24wk COMPETITIVE Ironman must contain a RUN_LONG_PROGRESSION week"
+        "pinned 24wk COMPETITIVE Ironman must contain a RUN_LONG_IM_PROGRESSION week"
     )
     assert first_prog_idx > 0, (
         "pinned 24wk COMPETITIVE Ironman must have a RUN_LONG week before the "
-        "first RUN_LONG_PROGRESSION week"
+        "first RUN_LONG_IM_PROGRESSION week"
     )
     prev = runs[first_prog_idx - 1]
     curr = runs[first_prog_idx]
     assert curr.target_hours >= prev.target_hours - 1e-6, (
-        f"RUN_LONG_PROGRESSION week-{curr.week} ({curr.target_hours:.3f}h) "
+        f"RUN_LONG_IM_PROGRESSION week-{curr.week} ({curr.target_hours:.3f}h) "
         f"dropped below preceding RUN_LONG week-{prev.week} "
         f"({prev.target_hours:.3f}h) — shared-state carry expected."
     )

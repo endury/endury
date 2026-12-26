@@ -2404,3 +2404,69 @@ class TestReplanKeepsThePlansOwnTimeline:
 
         assert opening_weeks(plan) == [0]
         assert opening_weeks(_truncated_by_two(plan)) == []
+
+
+#: A swim with an authored range and no progression.
+_RANGE_SWIM = SessionSpec(
+    activity_key=ActivityKey.SWIM_ENDURANCE,
+    sport=SportType.SWIMMING,
+    min_meters=1800,
+    max_meters=2500,
+    day_hint=2,
+)
+
+
+def _targets(plan: PhasePlan, spec: SessionSpec) -> list[float]:
+    """The hours each week of ``plan`` targets for a menu holding only ``spec``."""
+    with patch(
+        "endury.planner.sessions.session_generator.get_session_menu",
+        return_value=[spec],
+    ):
+        sessions = generate_session_menu(
+            plan, _LONGEST, ambition=AmbitionLevel.MODERATE
+        )
+    return [s.target_hours for s in sessions]
+
+
+class TestRangesWithoutAProgression:
+    """R-SESS-013: the step cap holds a non-progressive run or ride, not a swim."""
+
+    def test_a_swim_climbs_its_authored_range_over_the_phase(self) -> None:
+        """The first build week swims the range's low end, the last its high end."""
+        ensure_registry_loaded()
+        swim = get_activity(ActivityKey.SWIM_ENDURANCE)
+        targets = _targets(_build_phase_plan([_BUILD_L] * 5), _RANGE_SWIM)
+        metres = [materialized_swim_meters(swim, h, None) for h in targets]
+        assert 2400 <= metres[-1] <= 2500
+        assert 1800 <= metres[0] <= 1900
+        assert metres == sorted(metres)
+
+    def test_a_replan_books_the_swims_the_plan_had(self) -> None:
+        """A swim's size is its week's place in the phase, whatever was trained."""
+        plan = _build_phase_plan([_BUILD_L] * 5)
+        whole = _targets(plan, _RANGE_SWIM)
+        assert whole[-1] > whole[2]
+        assert _targets(_truncated_by_two(plan), _RANGE_SWIM) == pytest.approx(
+            whole[2:]
+        )
+
+    @pytest.mark.parametrize(
+        ("key", "sport", "low", "high"),
+        [
+            (ActivityKey.RUN_LONG, SportType.RUNNING, 100, 140),
+            (ActivityKey.BIKE_LONG, SportType.CYCLING, 120, 180),
+        ],
+    )
+    def test_a_long_run_or_ride_stays_at_its_menu_minimum(
+        self, key: ActivityKey, sport: SportType, low: int, high: int
+    ) -> None:
+        """Only a progression may carry a run or ride past its sport's floor."""
+        spec = SessionSpec(
+            activity_key=key,
+            sport=sport,
+            min_minutes=low,
+            max_minutes=high,
+            day_hint=5,
+        )
+        targets = _targets(_build_phase_plan([_BUILD_L] * 5), spec)
+        assert targets == pytest.approx([low / 60.0] * 5)

@@ -393,6 +393,7 @@ def generate_plan(request: PlanRequest) -> PlanResult:
         capacity=capacity,
         swim_css_sec_per_100m=swim_css_sec_per_100m,
         weekly_hours_cap=request.constraints.weekly_hours_cap,
+        trained_weekly_hours=sum(recent_hours.values()) if plan.prior_weeks else 0.0,
     )
     sessions = inject_test_sessions(
         plan, sessions, schedule.test_protocol, capacity=capacity

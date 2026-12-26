@@ -249,6 +249,7 @@ class ActivityKey(StrEnum):
     RUN_10K_RACE_PACE = "run_10k_race_pace"
     RUN_SPEED = "run_speed"
     RUN_LONG_PROGRESSION = "run_long_progression"
+    RUN_LONG_IM_PROGRESSION = "run_long_im_progression"
     RUN_AEROBIC_TEMPO = "run_aerobic_tempo"
     RUN_BRICK_SHORT = "run_brick_short"
     RUN_BRICK_LONG = "run_brick_long"
@@ -285,6 +286,7 @@ class ActivityKey(StrEnum):
     # Swimming
     SWIM_ENDURANCE = "swim_endurance"
     SWIM_LONG = "swim_long"
+    SWIM_LONG_RACE_PACE = "swim_long_race_pace"
     SWIM_RECOVERY = "swim_recovery"
     SWIM_CSS = "swim_css"
     SWIM_CSS_SHORT = "swim_css_short"

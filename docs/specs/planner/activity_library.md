@@ -87,7 +87,10 @@ Status legend: `[x]` holds · `[!]` violated (see Known violations) · `[~]` par
 ### Workout assembly
 - `[x]` **R-ACT-010**: Every materialized non-rest workout MUST render an
   explicit warmup, a main block, and a cooldown — a long endurance session MUST
-  NOT collapse to one undifferentiated interval.
+  NOT collapse to one undifferentiated interval. A brick run with
+  `warmup_min == 0` (`RUN_BRICK_HIM_TEMPO`, `RUN_BRICK_IM_TEMPO`) opens on its
+  main block, the ride being its warm-up, and MUST NOT render a zero-length
+  step.
 - `[x]` **R-ACT-011**: Repeated sets (intervals, drill/swim alternations,
   strides) MUST be emitted as a `repeat` block with an `iterations` count, not
   flattened into N copied steps.
@@ -107,18 +110,35 @@ Status legend: `[x]` holds · `[!]` violated (see Known violations) · `[~]` par
   `±TARGET_BAND_FRACTION` band, and both the zone-number target and the
   metric-band target MUST stay mutually consistent.
 - `[x]` **R-ACT-023**: The easy main steps (HR Zone 1 by intensity factor) of
-  the long sessions — the six long-run activities and `BIKE_LONG` — MUST
+  the long sessions — the seven long-run activities and `BIKE_LONG` — MUST
   carry the explicit `LONG_EASY_HR_BAND` (75-85 % LTHR) whenever the
   athlete's LTHR is known. HR Zone 1 spans 0-85 % LTHR, so without it the
   main set targets the same band as its own warm-up and cool-down. Warm-up,
   cool-down, faster blocks and `intensity_factor` (hence load) MUST NOT
   change.
 - `[x]` **R-ACT-025**: A step defined by its pace leads with pace even in a
-  session that is otherwise heart-rate led: `RUN_LONG_PROGRESSION`'s blocks above
-  HR Zone 1 and the main step of the HIM and IM brick tempo runs carry
+  session that is otherwise heart-rate led: the blocks above HR Zone 1 of
+  `RUN_LONG_PROGRESSION` and `RUN_LONG_IM_PROGRESSION`, and the main step of the
+  HIM and IM brick tempo runs, carry
   `work_target_preference` (pace first, HR secondary). Their warm-up,
   cool-down and easy block keep the activity's heart-rate lead, and without a
   threshold pace the whole session stays heart-rate led (R-ACT-014).
+  `RUN_LONG_IM_PROGRESSION` (Ironman only) MUST end at full-distance race pace,
+  the pace of `RUN_BRICK_IM_TEMPO` (IF 0.82, from 0.72 in three steps).
+  `RUN_LONG_PROGRESSION` ends at IF 0.88 and MUST NOT serve the Ironman: until
+  2026-12-24 it did, and the long run finished faster than the race it
+  rehearses.
+- `[x]` **R-ACT-029**: The FTP test card MUST render its protocol as five steps, by
+  effort: 10 min easy, a 5 min all-out opener, 10 min easy, the 20 min time trial,
+  10 min easy (55 min, 25 of them hard). The new FTP is 95 % of the average power of
+  the 20 minutes, and that share holds only after the opener. *Until 2026-12-24 the
+  text asked for the opener and the steps held a plain warm-up.*
+  (`_FTP_TEST_STEPS` in `activity/catalog/bike.py`)
+- `[x]` **R-ACT-030**: The easy parts of a pace-led tempo, progression or threshold run
+  (`RUN_TEMPO`, `RUN_PROGRESSION` and `RUN_THRESHOLD`: the cool-down in every set, and
+  the threshold run's jog rests) MUST be no slower than the recovery run, IF 0.65. They
+  are shown as a pace, and at the 0.55 they held until 2026-12-24 that pace was a walk.
+  The other pace-led run cards keep their own cool-down intensity (0.55, strides 0.60).
 
 ### TID bridge
 - `[x]` **R-ACT-016**: Every activity MUST expose `tid_fractions` returning
@@ -145,7 +165,8 @@ Status legend: `[x]` holds · `[!]` violated (see Known violations) · `[~]` par
   in date order, `set_occurrences`) is built from `with_set(activity, n)` —
   the card itself first, then each alternative in `SET_SCHEMES` in turn.
   An alternative MUST override only rep counts, rep lengths and recoveries
-  of its card, or a progression run's number of steps (never intensities);
+  of its card, a progression run's number of steps, or the drill swim's cue
+  (`drill_description`), never intensities;
   a continuous card's alternative MAY name an interval `shape`, built with
   the card's key, family and hardness at the card's intensities (the tempo
   ride's and tempo runs' blocks). Every alternative MUST
@@ -154,7 +175,19 @@ Status legend: `[x]` holds · `[!]` violated (see Known violations) · `[~]` par
   down to within 2 min of the first set's shortest card
   (`tests/planner/test_activity_sets.py`). Only
   a plan's materialized cards rotate; the planner sizes every session on
-  the first set, so plan hours never depend on the rotation.
+  the first set, so plan hours never depend on the rotation. A replan MUST
+  continue the rotation: `set_occurrences(assignments, before)` starts each
+  type from the number of its sessions the active plan held before the
+  replan's start (`_sessions_before` in `endury/planning/generate_plan.py`);
+  until 2026-12-24 it restarted at the first set. The long sweet-spot ride's
+  sets are ordered so its work never falls from one ride to the next at the
+  Ironman's booking (240-255 min) or along the maintenance block's (112, 124,
+  then 150 min; its second set builds three reps at least, since two held
+  25 min after the first ride's 31), and they are a ladder (`_LADDERS`): a plan
+  with more of these rides than sets MUST stay on the last set instead of
+  starting over (a build holds up to eight). A session's brief MUST name no
+  rep count, rep length or rest that one of its sets does not build
+  (`TestBriefFitsEverySet`).
 
 ### Sport specifics
 - `[x]` **R-ACT-018**: Swim MUST be prescribed in METERS in whole 50 m

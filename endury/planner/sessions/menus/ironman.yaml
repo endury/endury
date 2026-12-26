@@ -2,21 +2,23 @@
 goal: ironman
 offered: [moderate]
 progressions:
-  # intent: Long open-water swim at IF 0.82; race-distance familiarisation.
+  # intent: Long swim at IF 0.82, with a race-effort set on MODERATE's
+  # alternate BUILD Fridays and in its rehearsal; race-distance familiarisation.
   - im_long_swim
   # intent: Long-ride progression covering BASE (BIKE_LONG) and BUILD
   # (BIKE_LONG_SWEET_SPOT). Ramp state carries across the activity-key swap at
   # the phase boundary.
   - im_long_bike
   # intent: marathon-leg durability ramp; bike-fatigued legs on Sun. Shared
-  # across RUN_LONG and RUN_LONG_PROGRESSION variants.
+  # across RUN_LONG and RUN_LONG_IM_PROGRESSION variants.
   - im_long_run
   # intent: Weekday endurance ride; bike volume without weekend stacking.
   - im_midweek_bike
   # intent: Off-the-bike durability run in BUILD. Raises the run-off-bike
   # stimulus from a token 20-25 min to a durability-relevant ~35 min (tri.md §4:
-  # BUILD brick 20-40 min). Phase-constant — the sub-75-min running progressive
-  # floor holds the nominal at the band top.
+  # BUILD brick 20-40 min). Phase-constant at the band top: the sub-75-min
+  # running progressive floor holds it there. MODERATE's late-BASE brick is on
+  # the ramp too, so its BUILD opens one step above that brick (28 min) first.
   - im_build_brick_run
 menus:
   base/load:
@@ -83,10 +85,10 @@ menus:
         # strength endurance just below threshold. They are tempo family, so the
         # long-course base still holds no VO2max work.
         why: >-
-          Your midweek quality ride, alternating week by week: a set of steady
-          climbs just below threshold one week, a continuous tempo block the
-          next. Both build the muscular endurance a long bike leg leans on,
-          below the harder work that comes later.
+          Your midweek quality ride: a set of steady climbs just below
+          threshold in some weeks, tempo riding in the others. Both build the
+          muscular endurance a long bike leg leans on, below the harder work
+          that comes later.
       - name: mod_base_tue_bike_threshold
         day: tue
         activity: bike_threshold
@@ -407,8 +409,8 @@ menus:
         #. The old base held two swims and no swim
         # quality, and BUILD then added 1 h of swimming in one week.
         why: >-
-          The week's quality swim, repeats at your threshold pace, shorter ones
-          one week and longer ones the next. Swimming costs your legs almost
+          The week's quality swim: repeats at your threshold pace, in lengths
+          that vary through the plan. Swimming costs your legs almost
           nothing, so this work sits beside the midweek run and swim fitness
           grows from the start of the plan.
       - name: mod_base_wed_run_tempo
@@ -426,8 +428,8 @@ menus:
           comfortably firm tempo with a progression run that builds from easy to
           threshold pace. It gets your legs used to working before the build
           adds harder running.
-      - name: mod_base_wed_run_test
-        day: wed
+      - name: mod_base_thu_run_test
+        day: thu
         activity: run_threshold_test
         minutes: {moderate: [44, 44]}
         cadence_weeks: 8
@@ -439,11 +441,11 @@ menus:
           after a proper warm-up. Run it rested and honest; the number only has
           to be yours. If you have tested in the last six weeks, run this as an
           easy aerobic session instead.
-      - name: mod_base_thu_ride_easy
-        day: thu
+      - name: mod_base_wed_ride_easy
+        day: wed
         activity: bike_endurance
         minutes: {moderate: [40, 50]}
-        window: [0.0, 0.05]
+        cadence_weeks: 8
         group: im_mod_base_thu_ride
         why: >-
           A short, easy ride between the tests. The week is for the three tests,
@@ -469,8 +471,7 @@ menus:
         window: [0.05, 1.0]
         why: >-
           A handful of relaxed strides inside an easy run. They keep your legs
-          quick and your form crisp in a phase that is otherwise all steady
-          running.
+          quick and your form crisp in a phase that is mostly steady running.
       - name: mod_base_fri_swim_test
         day: fri
         activity: swim_css_test
@@ -522,9 +523,11 @@ menus:
         day: sat
         activity: run_brick_short
         minutes: {moderate: [13, 21]}
+        progression: im_build_brick_run
         window: [0.5, 1.0]
         brick: true
-        # intent: Late base only, as in the half.
+        # intent: Late base only, as in the half. On the build brick's ramp, so
+        # BUILD opens one step above it instead of at its top.
         why: >-
           A short run straight off the bike teaches your legs the transition
           without adding meaningful load. Kept small this early, it simply makes
@@ -614,9 +617,9 @@ menus:
         minutes: {moderate: [48, 54]}
         group: im_mod_recovery_tue
         why: >-
-          A short ride in a lighter week with a controlled tempo section:
-          deliberately not a hard session, just enough intensity that next
-          week's real work does not feel like starting over.
+          A controlled tempo ride in a lighter week. It stays below threshold:
+          firm, and just enough that next week's real work does not feel like
+          starting over.
       - name: comp_rec_tue_test
         day: tue
         activity: bike_ftp_test
@@ -640,7 +643,7 @@ menus:
       - name: mod_rec_tue_swim
         day: tue
         activity: swim_recovery
-        metres: {moderate: [1500, 1800]}
+        metres: {moderate: [1500, 2200]}
         # intent: MODERATE's second recovery-week swim (2026-10-01). BASIC and
         # COMPETITIVE swim easy on Monday in their recovery weeks; MODERATE
         # keeps Monday off, so it swims on Tuesday, spaced from Friday's swim.
@@ -714,9 +717,9 @@ menus:
         minutes: {moderate: [30, 45]}
         group: im_mod_recovery_thu
         why: >-
-          An easy run keeps your running frequency intact through the recovery
-          week. The point of the week is absorption, so the effort stays low and
-          your legs get their chance to catch up.
+          An easy run keeps you running through the recovery week. The point of
+          the week is absorption, so the effort stays low and your legs get
+          their chance to catch up.
       - name: comp_rec_thu_test
         day: thu
         activity: run_threshold_test
@@ -781,9 +784,9 @@ menus:
         metres: {moderate: [1500, 1800]}
         group: im_mod_recovery_fri
         why: >-
-          A short set at your usual hard-swim pace inside an easy week. One
+          A short set at your usual hard-swim pace inside a lighter week. One
           brief reminder of speed keeps the sharpness you built; the rest of the
-          swim, and the week, stays easy.
+          swim stays easy.
       - name: comp_rec_fri_test
         day: fri
         activity: swim_css_test
@@ -815,11 +818,27 @@ menus:
       - name: rec_sun_run
         day: sun
         activity: run_easy
-        minutes: {basic: [35, 55], moderate: [65, 90], competitive: [55, 85]}
+        minutes: {basic: [35, 55], competitive: [55, 85]}
         why: >-
-          An easy Sunday run at a fraction of the usual length. Cutting volume
-          rather than frequency is what makes a recovery week restorative
-          instead of a break in training.
+          An easy Sunday run, kept shorter than your usual long run. Doing less
+          while keeping the rhythm of the week is what makes a recovery week
+          restorative instead of a break in training.
+      - name: mod_rec_sun_run
+        day: sun
+        activity: run_easy
+        minutes: {moderate: [65, 90]}
+        eases: im_long_run
+        why: >-
+          An easy Sunday run, clearly shorter than your usual long run. Doing
+          less while keeping the rhythm of the week is what makes a recovery
+          week restorative instead of a break in training.
+      - name: mod_rec_wed_bike
+        day: wed
+        activity: bike_endurance
+        minutes: {moderate: [40, 50]}
+        why: >-
+          A short easy ride. It keeps the legs turning while the training load
+          drops; resist the urge to turn it into a real session.
 
   build/load:
     contract:
@@ -845,7 +864,7 @@ menus:
       - name: build_tue_bike_vo2max
         day: tue
         activity: bike_vo2max
-        minutes: {moderate: [50, 65], competitive: [55, 70]}
+        minutes: {moderate: [56, 65], competitive: [55, 70]}
         window: [0.0, 0.55]
         group: im_build_bike_quality
         # intent: Tue bike: VO2max intervals in the early-BUILD window (frac
@@ -868,11 +887,12 @@ menus:
         # threshold) per rep, the classic way to train holding power while clearing
         # the fatigue a surge leaves.
         why: >-
-          Sustained power around threshold is the main lever on your full-distance bike split,
-          so once the build is underway it becomes the week's headline ride. It rotates
-          between threshold intervals, over-unders that swing either side of threshold
-          and longer sweet-spot blocks just below it: the quality you are really
-          training, from several sides.
+          Sustained power around threshold is the main lever on your
+          full-distance bike split, so once the build is underway it becomes the
+          week's key midweek ride. It rotates between threshold intervals,
+          over-unders that swing either side of threshold and longer sweet-spot
+          blocks just below it: the quality you are really training, from
+          several sides.
       - name: basic_build_tue_bike_threshold
         day: tue
         activity: bike_threshold
@@ -926,9 +946,9 @@ menus:
         # any more. Their early-BUILD VO2max stays on the bike
         # (build_tue_bike_vo2max), the cheaper sport to spend it on.
         why: >-
-          Comfortably-hard running is where the pace you can hold off the bike gets
-          built. It rotates between threshold intervals, a progression run that builds
-          from easy to threshold pace, and a continuous tempo block.
+          Comfortably-hard running is where the pace you can hold off the bike
+          gets built. It rotates between threshold intervals, a progression run
+          that builds from easy to threshold pace, and tempo running.
       - name: comp_build_wed_run_threshold
         day: wed
         activity: run_threshold
@@ -948,8 +968,8 @@ menus:
         # Thursday's ride has its day alone, as in the half. The drill member
         # keeps technique in the week.
         why: >-
-          A lighter swim beside the Tuesday ride: mostly pull sets, with a
-          technique swim now and then. Pull sets let you hold a strong catch
+          A lighter swim beside the Tuesday ride: a pull set in some weeks, a
+          technique swim in others. Pull sets let you hold a strong catch
           without your legs contributing, in a week that is already loading them
           hard. It is swim volume that costs you nothing anywhere else.
       - name: basic_build_tue_swim_css
@@ -1008,19 +1028,49 @@ menus:
         # from 2026-10-03. Swimming spares the legs, so it is the one sport
         # that shares a hard day.
         why: >-
-          The week's quality swim: repeats at your race-relevant pace, shorter
-          ones one week and longer ones the next. It shares the day with the
-          quality run: swimming spares the legs, and the swims stay spread
-          through the week.
+          The week's quality swim: repeats at your threshold pace, in lengths
+          that vary through the plan. It shares the day with the quality
+          run: swimming spares the legs, and the swims stay spread through the
+          week.
       - name: build_fri_swim_long
         day: fri
         activity: swim_long
-        metres: {basic: [2500, 3500], moderate: [2750, 3750], competitive: [3250, 4250]}
+        metres: {basic: [2500, 3500], competitive: [3250, 4250]}
         progression: im_long_swim
         why: >-
           The long swim keeps stretching your endurance in the water so race
           distance is never the question on the day. It sits ahead of the big
           weekend because swimming leaves your legs fresh for what follows.
+      - name: mod_build_fri_swim_opener
+        day: fri
+        activity: swim_long
+        metres: {moderate: [2750, 3500]}
+        progression: im_long_swim
+        window: [0.0, 0.05]
+        group: im_mod_build_fri_swim
+        # intent: The first build week swims easy. The race-effort card holds
+        # its whole set from 2600 m, and a short plan leaves base at
+        # 1800-2000 m.
+        why: >-
+          The long swim keeps stretching your endurance in the water so race
+          distance is never the question on the day. The first one of the build
+          stays easy throughout; reps at race effort join in the weeks after it.
+      - name: mod_build_fri_swim_long
+        day: fri
+        activity: swim_long
+        rotation: [swim_long_race_pace, swim_long]
+        metres: {moderate: [2750, 3500]}
+        progression: im_long_swim
+        window: [0.05, 1.0]
+        group: im_mod_build_fri_swim
+        # intent: Race effort on alternate Fridays: the card's 1800 m is near
+        # half the race distance, the usual ceiling for one swim, and every
+        # Friday of a long build would be too many. The top leaves race
+        # distance to PEAK.
+        why: >-
+          The long swim keeps stretching your endurance in the water so race
+          distance is never the question on the day. Some weeks open at race
+          effort, so the pace becomes as familiar as the distance.
       - name: basic_build_sat_bike_long
         day: sat
         # intent: As comp_build_sat_bike_long (2026-10-03): the build opens
@@ -1045,10 +1095,10 @@ menus:
             window: [0.15, 1.0]
             group: im_basic_build_sat_bike
             why: >-
-              The long ride now carries sustained blocks just under threshold —
-              long and firm, which is exactly how a full-distance bike leg is
-              ridden. Hour for hour it is the most race-specific session in the
-              whole plan.
+              The long ride now carries sustained blocks just under threshold.
+              They are harder than race effort on purpose: raising the power you
+              can hold makes race effort feel easier. Do not take them as your
+              race pace; that comes in the peak weeks.
       - name: comp_build_sat_bike_long
         day: sat
         # intent: Sweet spot joins the long
@@ -1080,10 +1130,10 @@ menus:
             window: [0.15, 1.0]
             group: im_comp_build_sat_bike
             why: >-
-              The long ride now carries sustained blocks just under threshold —
-              long and firm, which is exactly how a full-distance bike leg is
-              ridden. Hour for hour it is the most race-specific session in the
-              whole plan.
+              The long ride now carries sustained blocks just under threshold.
+              They are harder than race effort on purpose: raising the power you
+              can hold makes race effort feel easier. Do not take them as your
+              race pace; that comes in the peak weeks.
       - name: mod_build_sat_bike_long
         day: sat
         # intent: As comp_build_sat_bike_long (2026-10-01): sweet spot joins the
@@ -1100,18 +1150,18 @@ menus:
             group: im_mod_build_sat_bike
             why: >-
               The build opens with the long ride still steady while it grows
-              longer. The harder sweet-spot work joins after your first easier
-              week.
+              longer. The harder sweet-spot work joins once you have settled
+              into the longer rides.
           - activity: bike_long_sweet_spot
             minutes: {moderate: [200, 255]}
             progression: im_long_bike
             window: [0.15, 1.0]
             group: im_mod_build_sat_bike
             why: >-
-              The long ride now carries sustained blocks just under threshold —
-              long and firm, which is exactly how a full-distance bike leg is
-              ridden. Hour for hour it is the most race-specific session in the
-              whole plan.
+              The long ride now carries sustained blocks just under threshold.
+              They are harder than race effort on purpose: raising the power you
+              can hold makes race effort feel easier. Do not take them as your
+              race pace; that comes in the peak weeks.
       - name: build_sat_brick
         day: sat
         activity: run_brick_short
@@ -1120,8 +1170,8 @@ menus:
         brick: true
         why: >-
           Running off the bike is a skill, and legs only learn it by rehearsing
-          it. Through the build it grows from a token jog into a real run, so
-          that by the peak weeks you can hold race effort on tired legs.
+          it. An easy run straight off the long ride, week after week, is what
+          lets you hold race effort on tired legs by the peak weeks.
       - name: basic_build_sun_long_run_early
         day: sun
         activity: run_long
@@ -1147,8 +1197,8 @@ menus:
           run stays easy — you are buying time on your feet, not pace.
       - name: build_sun_long_run_late
         day: sun
-        activity: run_long_progression
-        rotation: [run_long_progression, run_long]
+        activity: run_long_im_progression
+        rotation: [run_long_im_progression, run_long]
         minutes: {basic: [95, 130]}
         progression: im_long_run
         window: [0.35, 1.0]
@@ -1172,8 +1222,8 @@ menus:
           already carries the work.
       - name: comp_build_sun_long_run_late
         day: sun
-        activity: run_long_progression
-        rotation: [run_long_progression, run_long]
+        activity: run_long_im_progression
+        rotation: [run_long_im_progression, run_long]
         minutes: {competitive: [135, 150]}
         progression: im_long_run
         window: [0.35, 1.0]
@@ -1191,8 +1241,8 @@ menus:
           already carries the work.
       - name: mod_build_sun_long_run_late
         day: sun
-        activity: run_long_progression
-        rotation: [run_long_progression, run_long]
+        activity: run_long_im_progression
+        rotation: [run_long_im_progression, run_long]
         minutes: {moderate: [118, 140]}
         progression: im_long_run
         window: [0.35, 1.0]
@@ -1200,12 +1250,13 @@ menus:
         # intent: As comp_build_sun_long_run_late (2026-10-01): a race-pace
         # finish every other week, easy in between, capped at 2:20; the PEAK
         # Sunday long run (peak_sun_long_run, up to 2:35) stays the longest.
+        # The finish is full-distance race pace (IF 0.82, as the short PEAK
+        # brick), not the half's 0.88.
         why: >-
-          In the back half of the build the long run finishes at race pace
-          every other week and stays easy in between. Finishing strong trains
-          you to run well when you are already tired; the easy weeks stop the
-          weekend from becoming two hard days in a row, because Saturday's ride
-          already carries the work.
+          In the back half of the build some long runs finish at race pace and
+          the others stay easy. Finishing strong trains you to run well when you
+          are already tired; the easy weeks stop the weekend from becoming two
+          hard days in a row, because Saturday's ride already carries the work.
       - name: mod_build_fri_run_easy
         day: fri
         activity: run_easy
@@ -1214,9 +1265,8 @@ menus:
         # against base's four, and running hours fell at the step into BUILD.
         why: >-
           An easy run beside the long swim, your fourth run of the week. It
-          keeps your running frequency up through the build, at little recovery
-          cost, and sits far enough from the weekend that your legs are ready
-          for the long sessions.
+          keeps your running frequency up through the build at little recovery
+          cost. The long ride is tomorrow, so keep it short and genuinely easy.
       - name: mod_build_thu_bike_endurance
         day: thu
         activity: bike_endurance
@@ -1267,30 +1317,41 @@ menus:
           A steady, easy ride: the frequency stays, the load comes off. Recovery
           weeks are where the previous weeks of training actually turn into
           fitness.
-      - name: mod_bld_rec_tue_test
+      - name: mod_bld_rec_tue_easy
         day: tue
+        activity: run_easy
+        minutes: {moderate: [45, 65]}
+        cadence_weeks: 8
+        group: im_mod_bld_recovery_tue
+        why: >-
+          An easy run instead of the tempo ride in a test week. The big weekend
+          is still in your legs, so the first days stay easy and Friday's bike
+          test meets rested ones.
+      - name: mod_bld_rec_fri_bike_test
+        day: fri
         activity: bike_ftp_test
         minutes: {moderate: [42, 42]}
         cadence_weeks: 8
         key: 0.3
-        group: im_mod_bld_recovery_tue
-        # intent: The eight-week cadence (R-SESS-041, since 2026-11-03, as in
-        # the half): the recovery week nearest each eight-week mark tests, in
-        # this session's place. key 0.3 keeps the fixed protocol in a squeezed
-        # week.
+        group: im_mod_bld_recovery_fri
+        # intent: The eight-week cadence (R-SESS-041), as mod_rec_tue_test. In
+        # BUILD the bike test waits for Friday: on Tuesday it came one rest day
+        # after the block's biggest weekend, and a tired test sets every later
+        # ride too low. The swim test takes Thursday, since it asks least of the
+        # legs. BASE recovery weeks follow smaller weekends and keep Tuesday.
         why: >-
-          Every eight weeks, in a lighter week when your legs are rested, the
-          tempo ride is the bike test instead: a 20-minute all-out effort after
-          a proper warm-up, which sets the power targets every ride after it is
-          written against.
+          Every eight weeks, late in a lighter week when your legs are rested,
+          you take the bike test: a 20-minute all-out effort after a proper
+          warm-up, which sets the power targets every ride after it is written
+          against.
       - name: mod_bld_rec_tue_bike
         day: tue
         activity: bike_tempo
         minutes: {moderate: [50, 60]}
         group: im_mod_bld_recovery_tue
         why: >-
-          A short ride in a lighter week with a controlled tempo section: enough
-          intensity that next week's work does not feel like starting over, not
+          A controlled tempo ride in a lighter week. It stays below threshold:
+          enough that next week's work does not feel like starting over, not
           enough to cost you the recovery.
       - name: comp_bld_rec_tue_test
         day: tue
@@ -1315,8 +1376,9 @@ menus:
       - name: mod_bld_rec_tue_swim
         day: tue
         activity: swim_recovery
-        metres: {moderate: [1500, 1800]}
-        # intent: As mod_rec_tue_swim (2026-10-01).
+        metres: {moderate: [2000, 2400]}
+        # intent: As mod_rec_tue_swim (2026-10-01), larger with the load weeks'
+        # swims: at BASE's metres the week swam 0.40-0.48 of the week before.
         why: >-
           An easy swim midweek keeps you in the water while the load comes off.
           It moves blood and loosens everything without asking anything of your
@@ -1356,27 +1418,28 @@ menus:
             minutes: {basic: [40, 70]}
             window: [0.7, 1.0]
             group: im_basic_bld_recovery_thu
-      - name: mod_bld_rec_thu_test
-        day: thu
+      - name: mod_bld_rec_sun_run_test
+        day: sun
         activity: run_threshold_test
         minutes: {moderate: [44, 44]}
         cadence_weeks: 8
         key: 0.3
-        group: im_mod_bld_recovery_thu
+        group: im_mod_bld_recovery_sun
+        # intent: Two days after the bike test, in the easy Sunday run's place,
+        # so the week keeps two runs.
         why: >-
-          Every eight weeks, in a lighter week when your legs are rested, the
-          easy run is the run threshold test instead: a 30-minute effort after a
-          proper warm-up, which updates the paces the rest of your running is
-          built on.
+          Every eight weeks, at the end of a lighter week, the Sunday run is the
+          run threshold test instead: a 30-minute effort after a proper warm-up,
+          which updates the paces the rest of your running is built on.
       - name: mod_bld_rec_thu_easy
         day: thu
         activity: run_easy
         minutes: {moderate: [45, 65]}
         group: im_mod_bld_recovery_thu
         why: >-
-          An easy run keeps your running frequency intact through the recovery
-          week. The point of the week is absorption, so the effort stays low and
-          your legs get their chance to catch up.
+          An easy run keeps you running through the recovery week. The point of
+          the week is absorption, so the effort stays low and your legs get
+          their chance to catch up.
       - name: comp_bld_rec_thu_test
         day: thu
         activity: run_threshold_test
@@ -1418,27 +1481,26 @@ menus:
           An easy swim keeps you in the water without asking anything of you.
           Technique holds together far better with frequent light contact than
           with a week away from the pool.
-      - name: mod_bld_rec_fri_test
-        day: fri
+      - name: mod_bld_rec_thu_swim_test
+        day: thu
         activity: swim_css_test
         metres: {moderate: [2350, 2350]}
         cadence_weeks: 8
         key: 0.3
-        group: im_mod_bld_recovery_fri
+        group: im_mod_bld_recovery_thu
         why: >-
-          Every eight weeks, in a lighter week when you are rested, the short
-          set is the swim test instead: a 400 m and a 200 m time trial after a
-          proper warm-up, which re-sets the pace every other swim session is
-          prescribed from.
+          Every eight weeks, in a lighter week when you are rested, you take the
+          swim test: a 400 m and a 200 m time trial after a proper warm-up,
+          which re-sets the pace every other swim session is prescribed from.
       - name: mod_bld_rec_fri_swim
         day: fri
         activity: swim_css
         metres: {moderate: [1500, 1800]}
         group: im_mod_bld_recovery_fri
         why: >-
-          A short set at your usual hard-swim pace inside an easy week. One
+          A short set at your usual hard-swim pace inside a lighter week. One
           brief reminder of speed keeps the sharpness you built; the rest of the
-          swim, and the week, stays easy.
+          swim stays easy.
       - name: comp_bld_rec_fri_test
         day: fri
         activity: swim_css_test
@@ -1470,11 +1532,20 @@ menus:
       - name: bld_rec_sun_run
         day: sun
         activity: run_easy
-        minutes: {basic: [50, 80], moderate: [95, 120], competitive: [110, 135]}
+        minutes: {basic: [50, 80], competitive: [110, 135]}
         why: >-
           An easy Sunday run instead of the usual long one. You keep the habit
           and the frequency; the length comes back next week, when your legs can
           use it.
+      - name: mod_bld_rec_sun_run
+        day: sun
+        activity: run_easy
+        minutes: {moderate: [95, 120]}
+        eases: im_long_run
+        group: im_mod_bld_recovery_sun
+        why: >-
+          An easy Sunday run, shorter than your usual long run. You keep the
+          habit; the length comes back when your legs can use it.
       - name: mod_bld_rec_wed_bike
         day: wed
         activity: bike_endurance
@@ -1563,7 +1634,7 @@ menus:
         why: >-
           A technique swim beside the Tuesday ride. Stroke quality is the first
           thing to go when you are tired, and these are your most tiring weeks,
-          so the drills stay in right to the end.
+          so the drills stay in through most of them.
       - name: basic_peak_tue_swim_css
         day: tue
         activity: swim_css
@@ -1627,10 +1698,10 @@ menus:
         # tempo at frac 0.5, mirroring the Tue bike. Lead half; PEAK run
         # intensity is race-pace/activation only.
         why: >-
-          Comfortably-hard running, alternating between threshold intervals and a
-          continuous tempo block, holds on to the run fitness the build produced. Your
-          race-specific running happens off the bike now, so this session exists to
-          maintain, not to add.
+          Comfortably-hard running, alternating between threshold intervals and
+          tempo running, holds on to the run fitness the build produced. Your
+          race-specific running happens off the bike now, so this session exists
+          to maintain, not to add.
       - name: peak_wed_run_tempo
         day: wed
         activity: run_aerobic_tempo
@@ -1642,12 +1713,12 @@ menus:
         # from threshold as race nears. Tail of the Wed crossover, the
         # freshness-taper decision.
         why: >-
-          As race day approaches the midweek run steps down from hard to steady
-          tempo. Freshness is the product now; the fitness is already in the
-          bank.
+          As race day approaches the midweek run eases: a steady tempo, or a
+          progression run that reaches threshold only at the end. Freshness is
+          the product now; the fitness is already in the bank.
       - name: comp_peak_wed_long_run
         day: wed
-        activity: run_long_progression
+        activity: run_long_im_progression
         minutes: {competitive: [140, 165]}
         progression: im_long_run
         window: [0.0, 0.5]
@@ -1689,13 +1760,13 @@ menus:
         day: wed
         activity: swim_css
         rotation: [swim_css, swim_threshold]
-        metres: {moderate: [1800, 2500]}
+        metres: {moderate: [2300, 2700]}
         # intent: MODERATE's PEAK quality swim, beside the run quality on
         # Wednesday since 2026-11-03, as in the half and the build.
         why: >-
-          The week's quality swim: repeats at your race-relevant pace, shorter
-          ones one week and longer ones the next. Swim fitness is cheap to keep
-          and slow to rebuild, so it stays sharp through the peak weeks.
+          The week's quality swim: repeats at your threshold pace, in lengths
+          that vary through the plan. Swim fitness is cheap to keep and slow
+          to rebuild, so it stays sharp through the peak weeks.
       - name: comp_peak_thu_bike_tempo
         day: thu
         activity: bike_tempo
@@ -1733,14 +1804,14 @@ menus:
         # swimmer whose ramp is behind swims under the floor; the race-distance
         # swim below is the one PEAK swim exempt from the step (R-SESS-B-006).
         why: >-
-          The longest swims of the plan land here, building toward the 3.8 km
-          you will race. It comes the day before the big weekend on purpose —
+          The longest swims of the plan land here, around the 3.8 km you will
+          race. It comes the day before the big weekend on purpose —
           swimming builds endurance without touching the legs you are about to
           need.
       - name: peak_fri_swim_race_distance
         day: fri
         activity: swim_long
-        metres: {basic: [3800, 4000], moderate: [3850, 4250], competitive: [4300, 4500]}
+        metres: {basic: [3800, 4000], competitive: [4300, 4500]}
         progression: im_long_swim
         group: im_peak_fri_swim
         race_sim: true
@@ -1753,6 +1824,18 @@ menus:
           something you have already done before race morning. It comes the day
           before the big weekend on purpose — swimming builds endurance without
           touching the legs you are about to need.
+      - name: mod_peak_fri_swim_race_distance
+        day: fri
+        activity: swim_long_race_pace
+        metres: {moderate: [3850, 4250]}
+        progression: im_long_swim
+        group: im_peak_fri_swim
+        race_sim: true
+        why: >-
+          A full race-distance swim in your rehearsal week. The first reps are
+          at race effort, the rest is easy, so on race morning you know both the
+          pace and the distance. It comes the day before the big weekend because
+          swimming spares the legs you are about to need.
       - name: basic_peak_sat_bike_p1
         day: sat
         activity: bike_long_im_race_pace
@@ -1819,8 +1902,8 @@ menus:
         why: >-
           The long race-pace ride is the most race-specific session you will do:
           hours at the effort you intend to hold, fuelling as you intend to
-          fuel. It reaches roughly three quarters of your expected bike split —
-          beyond that the recovery cost outgrows the benefit.
+          fuel. These are the longest rides of the plan: going longer still
+          would cost more recovery than it gives back.
       - name: peak_sat_bike_p2
         day: sat
         activity: bike_long_im_race_pace
@@ -1874,9 +1957,10 @@ menus:
         brick: true
         # intent: MODERATE's off-the-bike run grows across PEAK: a short race-
         # pace brick early (since 2026-11-03, as the half's peak), crossing at
-        # frac 0.5 to the long brick (RUN_BRICK_LONG). The Sunday long run
-        # stays: run_long_after_hard_run_day exempts brick runs. COMPETITIVE
-        # splits off at comp_peak_sat_brick_p1.
+        # frac 0.5 to the long brick (RUN_BRICK_LONG), held by heart rate at
+        # 75-85 % LTHR, the calm end of race effort. The Sunday long run stays:
+        # run_long_after_hard_run_day exempts brick runs. COMPETITIVE splits off
+        # at comp_peak_sat_brick_p1.
         why: >-
           A short run at full-distance race effort straight off the long ride.
           Hold the effort and the fuelling you intend to hold on the day, and
@@ -1915,18 +1999,48 @@ menus:
       - name: peak_sat_brick_p2
         day: sat
         activity: run_brick_long
-        minutes: {moderate: [70, 95], competitive: [82, 115]}
+        minutes: {competitive: [82, 115]}
         window: [0.5, 1.0]
         load_weeks: true
         group: im_peak_sat_brick
         brick: true
-        # intent: The grown MOD/COMP brick: a long race-pace run (70-115 min)
-        # off the long ride, training quality output on bike-fatigued legs. Tail
-        # carrying the short-to-long growth decision (frac 0.5 crossover).
+        # intent: The grown COMPETITIVE brick: a long race-effort run (82-115
+        # min) off the long ride, training quality output on bike-fatigued legs.
+        # Tail carrying the short-to-long growth decision (frac 0.5 crossover).
+        # MODERATE splits off at mod_peak_sat_brick_p2.
         why: >-
-          The full rehearsal: a long run at race effort on legs that have
-          already ridden for hours. Nothing else in the plan tells you as much
-          about your race-day pacing and fuelling.
+          The full rehearsal: a long run at the calm end of full-distance race
+          effort, on legs that have already ridden for hours. Nothing else in
+          the plan tells you as much about your race-day pacing and fuelling.
+      - name: mod_peak_sat_brick_p2
+        day: sat
+        activity: run_brick_long
+        minutes: {moderate: [70, 95]}
+        window: [0.5, 0.6]
+        load_weeks: true
+        group: im_peak_sat_brick
+        brick: true
+        # intent: MODERATE's grown brick, on the third of four PEAK load weeks
+        # only: the last load weekend holds the last long run instead
+        # (peak_sun_long_run_last), so a PEAK of three has no long brick.
+        why: >-
+          The full rehearsal: a long run at the calm end of full-distance race
+          effort, on legs that have already ridden for hours. Nothing else in
+          the plan tells you as much about your race-day pacing and fuelling.
+      - name: mod_peak_sat_brick_last
+        day: sat
+        activity: run_brick_im_tempo
+        minutes: {moderate: [22, 35]}
+        window: [0.6, 1.0]
+        load_weeks: true
+        group: im_peak_sat_brick
+        brick: true
+        # intent: The last PEAK weekend's brick is short, so its running goes
+        # into Sunday's last long run (peak_sun_long_run_last).
+        why: >-
+          A short run at full-distance race effort straight off the ride. The
+          distance comes on Sunday; here you only hold the effort and the
+          fuelling you intend to hold on the day.
       - name: basic_peak_sun_long_run
         day: sun
         activity: run_long
@@ -1990,13 +2104,30 @@ menus:
         day: sun
         activity: run_easy
         minutes: {moderate: [45, 60]}
-        window: [0.5, 1.0]
+        window: [0.5, 0.6]
         load_weeks: true
         group: im_peak_sun_run
+        # intent: The day after the long brick (mod_peak_sat_brick_p2) only.
         why: >-
-          Late in the peak weeks the Sunday run goes easy so the accumulated
-          fatigue can start to clear. The long runs have done their work —
-          holding on to them now would only cost you on race day.
+          Yesterday's run off the bike was this week's long one, so Sunday
+          stays short and easy and lets the fatigue start to clear.
+      - name: peak_sun_long_run_last
+        day: sun
+        activity: run_long
+        minutes: {moderate: [105, 120]}
+        progression: im_long_run
+        window: [0.6, 1.0]
+        load_weeks: true
+        group: im_peak_sun_run
+        # intent: The last long run, on the last PEAK load weekend: tlc §7 puts
+        # it 14-21 days before the race. Without it the last run of two hours
+        # fell 28-42 days out and the Sunday run went 155, 60, then 80 in the
+        # taper. Its minutes come from the long brick, so the week keeps its
+        # hours (R-PP-002 still places the longest run 4-6 weeks out).
+        why: >-
+          The last of the big long runs, shorter than the ones before it and
+          easy throughout. It keeps your running durable into race day, and
+          there is still time to recover from it.
       - name: comp_peak_sun_easy
         day: sun
         activity: run_easy
@@ -2041,8 +2172,10 @@ menus:
       - name: mod_rec_pk_tue_swim
         day: tue
         activity: swim_recovery
-        metres: {moderate: [1500, 1800]}
-        # intent: As mod_rec_tue_swim (2026-10-01).
+        metres: {moderate: [2100, 2400]}
+        # intent: As mod_bld_rec_tue_swim. From 2100 m: a recovery week that
+        # opens PEAK books the least, and 2000 m left it at 0.44 of the week
+        # before.
         why: >-
           An easy swim midweek keeps you in the water while the load comes off.
           It moves blood and loosens everything without asking anything of your
@@ -2061,9 +2194,8 @@ menus:
         activity: run_easy
         minutes: {basic: [50, 60], moderate: [45, 65], competitive: [55, 75]}
         why: >-
-          An easy run to keep the legs turning over. Frequency stays, intensity
-          goes — that is the whole design of a recovery week this late in the
-          plan.
+          An easy run to keep the legs turning over. You run less this week and
+          every run is easy, so the work of the big weekends can sink in.
       - name: rec_pk_fri_swim
         day: fri
         activity: swim_recovery
@@ -2077,33 +2209,33 @@ menus:
         activity: bike_endurance
         minutes: {basic: [130, 150], moderate: [125, 155], competitive: [145, 180]}
         why: >-
-          The long ride shrinks to something comfortable. After the race-pace
-          rehearsals, a week of steady aerobic riding is what turns that work
-          into race-day fitness.
+          The long ride shrinks to something comfortable. After the big
+          weekends, steady aerobic riding is what turns that work into race-day
+          fitness.
       - name: rec_pk_sun_run
         day: sun
         activity: run_easy
         minutes: {basic: [75, 90], moderate: [90, 115], competitive: [100, 130]}
         why: >-
           A relaxed Sunday run in place of the usual long one. The week is
-          deliberately light so you come out of it ready for the last hard block
-          before the taper.
+          deliberately light, so the work behind you can settle and you start
+          the next one fresh.
       - name: mod_rec_pk_tue_bike
         day: tue
         activity: bike_tempo
         minutes: {moderate: [50, 65]}
         why: >-
-          A short ride in a lighter week with a controlled tempo section: enough
-          intensity that next week's work does not feel like starting over, not
+          A controlled tempo ride in a lighter week. It stays below threshold:
+          enough that next week's work does not feel like starting over, not
           enough to cost you the recovery.
       - name: mod_rec_pk_fri_swim
         day: fri
         activity: swim_css
         metres: {moderate: [1500, 1800]}
         why: >-
-          A short set at your usual hard-swim pace inside an easy week. One
+          A short set at your usual hard-swim pace inside a lighter week. One
           brief reminder of speed keeps the sharpness you built; the rest of the
-          swim, and the week, stays easy.
+          swim stays easy.
       - name: mod_rec_pk_wed_bike
         day: wed
         activity: bike_endurance
@@ -2145,8 +2277,8 @@ menus:
         # zeroed out: a BIKE_OPENER here reads as ~4 % quality minutes and
         # leaves the taper effectively intensity-free.
         why: >-
-          The taper cuts volume, not quality. In its first step this is still a
-          real threshold ride, because holding intensity is what stops a taper
+          The taper cuts volume, not quality. Its first step brings back a short
+          threshold ride, because holding intensity is what stops a taper
           turning into detraining.
       - name: taper_tue_bike_p2
         day: tue
@@ -2271,9 +2403,9 @@ menus:
         # over-deloaded ~32% risking detraining/staleness (defends
         # taper_volume_drop).
         why: >-
-          The taper's first step keeps the race-pace long ride as its one held
-          quality session, at a fraction of its previous length. Race effort
-          should still feel completely familiar when you line up.
+          The taper's first step keeps the long ride at race effort but makes it
+          clearly shorter than in the peak weeks. Race effort should still feel
+          completely familiar when you line up.
       - name: taper_sat_bike_p2
         day: sat
         activity: bike_endurance
@@ -2344,8 +2476,8 @@ menus:
         activity: swim_drill
         metres: {moderate: [1500, 1500]}
         why: >-
-          A technique swim beside the Tuesday ride. With the volume falling,
-          your stroke gets the attention it never had room for when you were
+          A technique swim beside the Tuesday ride. With the volume falling, you
+          can give your stroke the attention that is hard to find when you are
           tired.
       - name: mod_taper_wed_run_p1
         day: wed
@@ -2358,9 +2490,9 @@ menus:
         # four to five, 1.6 times its quality minutes. Bounds 46-50: the
         # threshold card's smallest set books 50 minutes.
         why: >-
-          Your usual midweek quality run, a little shorter. The volume falls in
-          these weeks but the intensity stays, so your legs keep their sharpness
-          while the fatigue drains out.
+          A midweek threshold run, no longer than the ones in the build. The volume
+          falls in these weeks but the intensity stays, so your legs keep their
+          sharpness while the fatigue drains out.
       - name: mod_taper_wed_run_p2
         day: wed
         activity: run_aerobic_tempo
@@ -2378,10 +2510,21 @@ menus:
         why: >-
           An easy midweek ride. It keeps the legs turning without adding any
           fatigue you would have to carry into race week.
-      - name: mod_taper_fri_swim
+      - name: mod_taper_fri_swim_p1
+        day: fri
+        activity: swim_long_race_pace
+        metres: {moderate: [2600, 2600]}
+        window: [0.0, 0.34]
+        group: im_mod_taper_fri_swim
+        why: >-
+          The long swim shortens, but it still opens at race effort so the pace
+          stays familiar while you freshen up.
+      - name: mod_taper_fri_swim_p2
         day: fri
         activity: swim_endurance
         metres: {moderate: [1800, 1800]}
+        window: [0.34, 1.0]
+        group: im_mod_taper_fri_swim
         why: >-
           A steady, continuous swim. Long enough to keep the feel for the water,
           short enough to leave you fresher than last week.
@@ -2399,8 +2542,8 @@ menus:
         window: [0.0, 0.34]
         brick: true
         why: >-
-          A short run at race effort straight off the ride, the last time you
-          rehearse the transition before race day. Keep it short and controlled.
+          A short run at race effort straight off the ride, the last one at race
+          effort before the day itself. Keep it short and controlled.
   taper/race:
     slots:
       - name: comp_race_mon_swim_recovery
@@ -2413,11 +2556,22 @@ menus:
       - name: race_tue_run
         day: tue
         activity: run_easy
-        minutes: {basic: [35, 35], moderate: [35, 35], competitive: [45, 45]}
+        minutes: {basic: [35, 35], competitive: [45, 45]}
         why: >-
           A short easy run. Race week keeps your movement patterns familiar and
           does nothing else; every session should feel smaller than you want it
           to be.
+      - name: mod_race_tue_strides
+        day: tue
+        activity: run_strides
+        minutes: {moderate: [35, 35]}
+        # intent: The race-week run carries strides (tlc §7, the race-week row);
+        # the last firm run is eleven days out without them. On Tuesday, not in
+        # Thursday's 15-minute jog: the strides card builds no shorter than 27.
+        why: >-
+          An easy run with a few short, relaxed strides. They keep your legs
+          quick while everything else gets smaller, and cost you nothing on race
+          day. Smooth and fast, never a sprint.
       - name: race_tue_swim_recovery
         day: tue
         activity: swim_recovery

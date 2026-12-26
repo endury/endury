@@ -48,7 +48,8 @@ def assign_days(
     * A non-TEST session landing on a race day moves to the nearest
       earlier day of the same week that is not a race day, hosts no
       same-sport session, and has fewer than two sessions; with no such
-      day it is dropped (logged).
+      day it is dropped (logged). Before a C race the day before the race
+      comes last, after every earlier day.
     * In the A-race week, non-TEST sessions dated after the race day
       are dropped (logged) — the plan ends at its goal race. B/C-race
       weeks keep their post-race sessions (mid-season training).
@@ -68,6 +69,9 @@ def assign_days(
     race_days = {(re.week, re.day_of_week) for re in race_events}
     a_day_by_week = {
         re.week: re.day_of_week for re in race_events if re.goal.priority == "A"
+    }
+    c_race_days = {
+        (re.week, re.day_of_week) for re in race_events if re.goal.priority == "C"
     }
 
     placed: list[tuple[PlacedSession, int]] = []
@@ -105,12 +109,17 @@ def assign_days(
             continue
         keep(sess, day)
 
-    # Pass 2 — evict race-day collisions once full occupancy is known.
+    # Pass 2 — evict race-day collisions once full occupancy is known. A C
+    # race week trains on a recovery menu, a weekend race day's session is
+    # its long one: the day before the race takes it only when no earlier can.
     for sess, race_day in colliding:
+        earlier_days = list(range(race_day - 1, -1, -1))
+        if (sess.week, race_day) in c_race_days:
+            earlier_days = earlier_days[1:] + earlier_days[:1]
         new_day = next(
             (
                 d
-                for d in range(race_day - 1, -1, -1)
+                for d in earlier_days
                 if (sess.week, d) not in race_days
                 and sess.sport not in occupied[(sess.week, d)]
                 and len(occupied[(sess.week, d)]) < _MAX_SESSIONS_PER_DAY

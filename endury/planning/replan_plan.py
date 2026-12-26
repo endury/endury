@@ -48,6 +48,7 @@ from endury.planning.no_plan import NO_ACTIVE_PLAN_MESSAGE
 from endury.planning.projections import build_projections
 from endury.planning.race_book import sync_plan_races
 from endury.planning.replan_window import (
+    ReplanWindow,
     next_monday,
     previous_race_events,
     pushed_events,
@@ -215,10 +216,9 @@ def _regenerate(
     *,
     repos: PlannerRepos,
     progress: ProgressCallback,
-    start: date,
-    prior: int,
+    window: ReplanWindow,
 ) -> tuple[GenerateSuccess, int]:
-    """Run the pipeline from ``start``, retrying fresh once if it is rejected.
+    """Run the pipeline over ``window``, retrying fresh once if it is rejected.
 
     Returns:
         The generated plan and the ``prior_training_weeks`` it was built
@@ -231,6 +231,7 @@ def _regenerate(
     # so their race and easier weeks and the recovery count stay where they
     # were (R-PHASE-002b); a fresh retry has no timeline to keep them on.
     passed = [race for race in request_block["races"] if race not in races]
+    prior = window.prior
 
     def generate(prior_weeks: int) -> GenerateSuccess | GenerateError:
         return run_generate(
@@ -240,7 +241,7 @@ def _regenerate(
             repos=repos,
             progress=progress,
             prior_training_weeks=prior_weeks,
-            training_start_override=start,
+            training_start_override=window.cutoff,
             # A plan committed before onboarding existed must still replan.
             enforce_athlete_data=False,
             # A stored plan replans whatever is on offer today.
@@ -248,7 +249,9 @@ def _regenerate(
         )
 
     result = generate(prior)
-    if isinstance(result, GenerateError) and can_retry_fresh(a_race, start, prior):
+    if isinstance(result, GenerateError) and can_retry_fresh(
+        a_race, window.start, prior
+    ):
         # E.g. macro QP infeasible for a detrained athlete mid-prep.
         logger.warning(
             "Replan with prior=%d rejected (%s); retrying fresh",
@@ -448,8 +451,7 @@ def run_replan(
         a_race,
         repos=repos,
         progress=progress,
-        start=window.start,
-        prior=window.prior,
+        window=window,
     )
 
     # A mid-week resume generates from its Monday but rewrites only from the

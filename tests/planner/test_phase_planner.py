@@ -7,6 +7,7 @@ four-step phase allocation algorithm.
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -1107,8 +1108,9 @@ class TestPlanPhasesBCGoals:
 
     @pytest.mark.parametrize("weeks", [29, 31, 33, 36])
     def test_a_half_right_before_a_five_week_ironman_peak(self, weeks: int) -> None:
-        # The closing weeks a shorter plan with a four-week peak already has:
-        # race, easier week, three load weeks, recovery, taper.
+        # The closing weeks of a 28-week plan, whose peak is four weeks long:
+        # race, easier week, two load weeks, recovery, a load week into the
+        # taper (R-PHASE-015).
         a = _a_goal(GoalType.IRONMAN, weeks - 1)
         b = _bc_goal(GoalType.HALF_IRONMAN, weeks - 9, "B")
         req = _request(a, b)
@@ -1120,8 +1122,8 @@ class TestPlanPhasesBCGoals:
             WeekMode.RACE_RECOVERY,
             WeekMode.LOAD,
             WeekMode.LOAD,
-            WeekMode.LOAD,
             WeekMode.RECOVERY,
+            WeekMode.LOAD,
             WeekMode.TAPER,
             WeekMode.TAPER,
             WeekMode.RACE,
@@ -1308,6 +1310,94 @@ class TestRecoveryStamping:
                 assert taper_start - w.week > TAPER_SUPPRESSION_WEEKS
 
 
+class TestLongTaperClose:
+    """R-PHASE-015 before a three-week taper: a load week leads into it."""
+
+    @pytest.mark.parametrize("ambition", list(AmbitionLevel))
+    @pytest.mark.parametrize("goal", [GoalType.IRONMAN, GoalType.RUNNING_MARATHON])
+    def test_no_recovery_week_leads_into_the_taper(
+        self, goal: GoalType, ambition: AmbitionLevel
+    ) -> None:
+        """Every recommended horizon, alone and with a tune-up in every week."""
+        profile = GOAL_PROFILES[goal]
+        assert profile.taper_weeks == 3
+        assert profile.max_recommended_weeks is not None
+        beside: list[tuple[int, str | None, int | None]] = []
+        built = 0
+        for weeks in range(
+            profile.min_horizon_weeks, profile.max_recommended_weeks + 1
+        ):
+            a = _a_goal(goal, weeks - 1)
+            tune_ups = [
+                _bc_goal(tune_up, week, priority)
+                for tune_up, priority in (
+                    (GoalType.HALF_IRONMAN, "B"),  # long: an easier week follows
+                    (GoalType.RUNNING_10K, "B"),
+                    (GoalType.RUNNING_10K, "C"),
+                )
+                for week in range(BC_EARLIEST_WEEK, weeks - 1)
+            ]
+            for goals in ([a], *([a, tune_up] for tune_up in tune_ups)):
+                request = PhaseRequest(
+                    goals=goals, training_start=_MONDAY, ambition=ambition
+                )
+                if not validate_phase_request(request).valid:
+                    continue  # the tune-up falls in the peak or the taper
+                plan = plan_phases(request)
+                built += 1
+                first_taper = next(
+                    w.week
+                    for w in plan.weeks
+                    if w.mode == WeekMode.TAPER and w.owning_goal is None
+                )
+                if plan.weeks[first_taper - 1].mode == WeekMode.RECOVERY:
+                    race = next((e for e in plan.race_events if e.goal != a), None)
+                    beside.append(
+                        (weeks, race and race.goal.priority, race and race.week)
+                    )
+        assert built > 400
+        assert beside == []
+
+    @pytest.mark.parametrize("weeks", [23, 27, 31, 35])
+    def test_the_recovery_due_beside_the_taper_comes_a_week_early(
+        self, weeks: int
+    ) -> None:
+        # The cadence puts these recovery weeks on the peak's last week. One
+        # week earlier keeps the deload and leaves a load week before the taper.
+        plan = plan_phases(_request(_a_goal(GoalType.IRONMAN, weeks - 1)))
+        assert [w.mode for w in plan.weeks[-8:]] == [
+            WeekMode.RECOVERY,
+            WeekMode.LOAD,
+            WeekMode.LOAD,
+            WeekMode.RECOVERY,
+            WeekMode.LOAD,
+            WeekMode.TAPER,
+            WeekMode.TAPER,
+            WeekMode.RACE,
+        ]
+        assert {w.phase for w in plan.weeks[-6:-3]} == {PhaseType.PEAK}
+
+    def test_validation_rejects_a_peak_recovery_beside_the_taper(self) -> None:
+        req = _request(_a_goal(GoalType.IRONMAN, 23))
+        plan = plan_phases(req)
+        weeks = list(plan.weeks)
+        last_peak = max(w.week for w in weeks if w.phase == PhaseType.PEAK)
+
+        def errors_with_recovery_in(week: int) -> list[str]:
+            moved = [
+                replace(w, mode=WeekMode.RECOVERY if w.week == week else WeekMode.LOAD)
+                if w.phase == PhaseType.PEAK
+                else w
+                for w in weeks
+            ]
+            return validate_phase_plan(replace(plan, weeks=moved), req).errors
+
+        assert errors_with_recovery_in(last_peak - 1) == []
+        assert errors_with_recovery_in(last_peak) == [
+            f"Week {last_peak}: RECOVERY within 3 wk of taper (week {last_peak + 1})"
+        ]
+
+
 class TestShortTaperSuppression:
     """R-PHASE-015 before a taper under three weeks: a two-week window, PEAK included."""
 
@@ -1337,6 +1427,44 @@ class TestShortTaperSuppression:
                 break
             last_block += 1
         assert 2 <= last_block <= 3
+
+    @pytest.mark.parametrize(
+        ("goal", "modes", "phases"),
+        [
+            (GoalType.RUNNING_5K, "LLLrLLrLLR", "bbbuuuuppt"),
+            (GoalType.RUNNING_10K, "LLLrLLLrLLLTR", "bbbbuuuuupptt"),
+            (GoalType.RUNNING_HALF_MARATHON, "LLLrLLLrLLLrLLTR", "bbbbbuuuuuuppptt"),
+            (GoalType.TRAIL_20K, "LLLrLLLrLLLrLLTR", "bbbbbuuuuuuppptt"),
+            (GoalType.TRAIL_50K, "LLLrLLLrLLLrLLLLTR", "bbbbbbbuuuuuuppptt"),
+            (GoalType.TRAIL_100K, "LLLrLLLrLLLLTR", "bbbbuuuupppptt"),
+            (GoalType.SPRINT_TRIATHLON, "LLLrLLLrLLLLR", "bbbbuuuuuuppt"),
+            (GoalType.OLYMPIC_TRIATHLON, "LLLrLLLrLLLrLLLLTR", "bbbbbbuuuuuuuppptt"),
+            (
+                GoalType.HALF_IRONMAN,
+                "LLLrLLLrLLLrLLLrLLLLTR",
+                "bbbbbbbbbuuuuuuupppptt",
+            ),
+        ],
+    )
+    def test_a_shorter_taper_keeps_its_weeks(
+        self, goal: GoalType, modes: str, phases: str
+    ) -> None:
+        """The three-week taper's early recovery leaves every other goal alone."""
+        plan = plan_phases(_request(_a_goal(goal, len(modes) - 1)))
+        mode = {
+            WeekMode.LOAD: "L",
+            WeekMode.RECOVERY: "r",
+            WeekMode.TAPER: "T",
+            WeekMode.RACE: "R",
+        }
+        phase = {
+            PhaseType.BASE: "b",
+            PhaseType.BUILD: "u",
+            PhaseType.PEAK: "p",
+            PhaseType.TAPER: "t",
+        }
+        assert "".join(mode[w.mode] for w in plan.weeks) == modes
+        assert "".join(phase[w.phase] for w in plan.weeks) == phases
 
     def test_validation_rejects_a_peak_recovery_beside_a_two_week_taper(self) -> None:
         plan, req = self._trail_20k(20)
@@ -1597,50 +1725,33 @@ class TestValidatePhasePlan:
         assert not result.valid
         assert any("consecutive LOAD" in e for e in result.errors)
 
-    def test_load_run_to_recovery_then_taper_exempt(self) -> None:
-        # A long LOAD run that terminates at a RECOVERY week which is itself
-        # immediately followed by TAPER is exempt from the cadence cap.
-        # Build ...LOAD,LOAD,...,RECOVERY,TAPER,RACE.
+    def test_a_long_load_run_is_exempt_only_when_it_ends_at_the_taper(self) -> None:
+        # Rule 6 lets the last LOAD run outgrow the cadence because the taper
+        # is its rest. A recovery week between that run and the taper breaks
+        # the close (R-PHASE-015), so it earns the run no exemption.
         plan, req = self._make_valid_plan()
-        weeks = list(plan.weeks)
-        taper_start = next(i for i, w in enumerate(weeks) if w.mode == WeekMode.TAPER)
-        pre_taper = taper_start - 1
-        new_weeks = []
-        for i, w in enumerate(weeks):
-            if i == pre_taper:
-                # The single RECOVERY week sandwiched between the LOAD run and
-                # the taper.
-                new_weeks.append(
-                    WeekSpec(
-                        week=w.week,
-                        phase=w.phase,
-                        mode=WeekMode.RECOVERY,
-                        sport_split=w.sport_split,
-                        effective_goal=w.effective_goal,
-                        owning_goal=w.owning_goal,
-                    )
+        taper_start = next(w.week for w in plan.weeks if w.mode == WeekMode.TAPER)
+
+        def load_errors(recovery_week: int | None) -> list[str]:
+            weeks = [
+                replace(
+                    w,
+                    mode=WeekMode.RECOVERY
+                    if w.week == recovery_week
+                    else WeekMode.LOAD,
                 )
-            elif i < pre_taper and w.mode in (WeekMode.RECOVERY, WeekMode.TAPER):
-                # Stretch the earlier weeks into one long LOAD run.
-                new_weeks.append(
-                    WeekSpec(
-                        week=w.week,
-                        phase=w.phase,
-                        mode=WeekMode.LOAD,
-                        sport_split=w.sport_split,
-                        effective_goal=w.effective_goal,
-                        owning_goal=w.owning_goal,
-                    )
-                )
-            else:
-                new_weeks.append(w)
-        plan_built = PhasePlan(
-            weeks=new_weeks, race_events=plan.race_events, a_goal=plan.a_goal
-        )
-        # recovery_cadence small enough that the long pre-taper LOAD run would
-        # violate rule 6 were it not for the taper-adjacent exemption.
-        result = validate_phase_plan(plan_built, req, recovery_cadence=2)
-        assert not any("consecutive LOAD" in e for e in result.errors)
+                if w.week < taper_start
+                else w
+                for w in plan.weeks
+            ]
+            errors = validate_phase_plan(replace(plan, weeks=weeks), req).errors
+            return [e for e in errors if "consecutive LOAD" in e]
+
+        assert load_errors(None) == []
+        run = taper_start - 1
+        assert load_errors(run) == [
+            f"Week {run - 1}: {run} consecutive LOAD weeks (max 4)"
+        ]
 
     def test_recovery_near_taper_detected(self) -> None:
         plan, req = self._make_valid_plan()

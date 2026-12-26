@@ -121,7 +121,10 @@ Status legend: `[x]` holds · `[!]` violated (see Known violations) · `[~]` par
   first `PEAK` week, so a half-Ironman eight weeks before an Ironman at 29-33
   or 36 weeks was followed on days six and seven by a 280-minute race-pace ride
   and a 154-minute long run. Left on the peak's menus the easier week took the
-  305-minute weekend; relabelled, those plans close as a 28-week plan does.*
+  305-minute weekend; relabelled, those plans close as a 28-week plan does:
+  race, easier week, two load weeks, recovery, one load week, taper (until
+  2026-12-24 three load weeks, then the recovery week beside the taper;
+  R-PHASE-015).*
   *Previous rule, until 2026-09-25: a B window was peak 2 (`PEAK`/`LOAD` on
   the B goal's menus) + taper 1 (`TAPER`/`TAPER`) + race week + recovery
   `min(GoalProfile.recovery_weeks, B_GOAL_MAX_RECOVERY_WEEKS = 2)` weeks of
@@ -164,7 +167,13 @@ Status legend: `[x]` holds · `[!]` violated (see Known violations) · `[~]` par
 - `[x]` **R-PHASE-015**: Before a taper of `LONG_TAPER_WEEKS` (3) or more, no
   `RECOVERY` MUST be placed within `TAPER_SUPPRESSION_WEEKS` (3) of the first
   A-goal taper week — *except* in `PEAK` phase, where deload is required
-  regardless (taper is additional, not replacement, rest). Before a shorter
+  regardless (taper is additional, not replacement, rest), and there never in
+  the peak's last week: a `LOAD` week MUST lead into the first A-goal taper
+  week. When the cadence would put the recovery in that last week it comes one
+  week earlier (`pulled_forward` in `_stamp_recovery_weeks`), and
+  `validate_phase_plan` MUST reject a `RECOVERY` week directly before a long
+  taper (rule 7). Its cadence cap (rule 6) exempts only a load run that ends
+  directly at the taper or a race week. Before a shorter
   taper the window is `SHORT_TAPER_SUPPRESSION_WEEKS` (2) with no `PEAK`
   exemption, and the last recovery week moves up to the last week the window
   allows when the cadence would otherwise run past it into the window, so
@@ -173,6 +182,13 @@ Status legend: `[x]` holds · `[!]` violated (see Known violations) · `[~]` par
   3-week window and the `PEAK` exemption for every taper; a 20-week trail 20K
   ran recovery, taper, race (4.1, 2.1, 2.9, 1.4 h) and a 12-week one held a
   single peak load week between its last recovery week and the taper.*
+  *Previous rule, until 2026-12-24: before a long taper the `PEAK` exemption
+  covered the peak's last week too, so an Ironman of 23, 27, 31 or 35 weeks,
+  and one with a tune-up a multiple of four weeks before the first taper week,
+  ran recovery, then taper. Its last load week ended 28 days before the race
+  (21 now), and the first taper week was bigger than the week before it: 1.25
+  times at MODERATE, 1.19 BASIC, 1.27 COMPETITIVE (0.81, 0.83 and 0.74 now).*
+  (`tests/planner/test_phase_planner.py::TestLongTaperClose`)
 
 ### Maintenance branch (raceless blocks)
 - `[x]` **R-PHASE-019**: When the A-goal is a maintenance goal

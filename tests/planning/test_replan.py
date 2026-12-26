@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import json
 from contextlib import nullcontext
-from datetime import date
+from datetime import date, timedelta
+from functools import cache
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
+from endury.common import clock
 from endury.database.sqlite.repositories.self_assessment import SelfAssessmentRow
-from endury.intervals.models import AthleteProfile
+from endury.intervals.fitness import activity_date
+from endury.intervals.models import AthleteProfile, IntervalsActivity
 from endury.planner.foundations.types import AmbitionLevel, GoalType
 from endury.planner.macro.macro_planner import QPInfeasibleError
 from endury.planning import adjust_week as adjust_week_mod
@@ -587,6 +590,289 @@ class TestReplanKeepsThePlansOwnTimeline:
             if week_after[0] <= r.date <= week_after[1]
         }
         assert replanned == held
+
+
+#: The first Monday of the Ironman preparations below.
+_PREP_START = date(2027, 1, 4)
+
+#: Weekly hours and longest session (minutes) before the preparation.
+_IRONMAN_BASE = {"swimming": (1.2, 30), "cycling": (4.4, 90), "running": (2.4, 60)}
+_MAINTENANCE_BASE = {
+    "swimming": (1.7, 45),
+    "cycling": (3.8, 150),
+    "running": (3.0, 90),
+}
+_ACTIVITY_TYPE = {"swimming": "Swim", "cycling": "Ride", "running": "Run"}
+
+
+class _TrainedClient(_FakeIntervalsClient):
+    """An athlete with recorded training."""
+
+    def __init__(self, base: dict[str, tuple[float, int]]) -> None:
+        self.activities: list[IntervalsActivity] = []
+        for week in range(1, 27):
+            monday = _PREP_START - timedelta(weeks=week)
+            for sport, (hours, longest) in base.items():
+                rest = (hours * 60 - longest) / 2
+                for day, minutes in ((1, rest), (3, rest), (5, longest)):
+                    self.record(monday + timedelta(days=day), sport, minutes, minutes)
+
+    def record(self, day: date, sport: str, minutes: float, load: float) -> None:
+        self.activities.append(
+            IntervalsActivity(
+                id=f"i{len(self.activities)}",
+                type=_ACTIVITY_TYPE[sport],
+                start_date_local=f"{day.isoformat()}T08:00:00",
+                moving_time=int(minutes * 60),
+                icu_training_load=load,
+            )
+        )
+
+    def list_activities(self, oldest, newest) -> list:
+        return [
+            act
+            for act in self.activities
+            if oldest <= (activity_date(act) or date.min) <= newest
+        ]
+
+
+@cache
+def _ironman_prep(weeks: int, b_race_week: int | None, tier: str) -> tuple[str, str]:
+    """Build an Ironman plan once: its solve payload and athlete state."""
+    race = _PREP_START + timedelta(weeks=weeks, days=-1)
+    races = [RaceGoalModel(goal_type="ironman", race_date=race.isoformat())]
+    if b_race_week is not None:
+        b_race = _PREP_START + timedelta(weeks=b_race_week, days=-1)
+        races.append(
+            RaceGoalModel(
+                goal_type="half_ironman", race_date=b_race.isoformat(), priority="B"
+            )
+        )
+    request = GenerateRequest(
+        races=races,
+        training_start=_PREP_START.isoformat(),
+        ambition_level=tier,
+        accept_experimental=True,
+    )
+    repos = _base_repos()
+    repos.intervals_client = _TrainedClient(_prep_base(b_race_week))
+    result = run_generate(
+        request, repos=repos, progress=_progress, enforce_offered=False
+    )
+    assert result.status == "ok"
+    solve = build_solve_result_payload(result)
+    solve["request"] = build_request_payload(request)
+    return json.dumps(solve), json.dumps(result.athlete_state)
+
+
+def _prep_base(b_race_week: int | None) -> dict[str, tuple[float, int]]:
+    """The season with a tune-up race follows a maintenance block."""
+    return _IRONMAN_BASE if b_race_week is None else _MAINTENANCE_BASE
+
+
+def _replanned_prep(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    weeks: int,
+    replan_week: int,
+    b_race_week: int | None = None,
+    missed_week: int | None = None,
+    resume_date: date | None = None,
+    done: float = 1.0,
+    tier: str = "moderate",
+) -> tuple[list[dict], list[dict]]:
+    """Replan on the Wednesday of ``replan_week`` (weeks count from 1).
+
+    The athlete did ``done`` of every session of the plan up to that day,
+    except in ``missed_week``.
+
+    Returns:
+        The sessions from the cut on (the resume date, or the next Monday),
+        as planned and as replanned.
+    """
+    monkeypatch.setattr(clock, "today", lambda: _PREP_START)
+    solve_json, athlete_json = _ironman_prep(weeks, b_race_week, tier)
+    planned = json.loads(solve_json)["sessions"]
+    today = _PREP_START + timedelta(weeks=replan_week - 1, days=2)
+    client = _TrainedClient(_prep_base(b_race_week))
+    for session in planned:
+        day = date.fromisoformat(session["date"])
+        if day > today or session["week_index"] + 1 == missed_week:
+            continue
+        client.record(
+            day,
+            session["sport"],
+            session["duration_minutes"] * done,
+            session["target_tss"] * done,
+        )
+    race = _PREP_START + timedelta(weeks=weeks, days=-1)
+    active = SimpleNamespace(
+        id=1,
+        name="Ironman",
+        goal_type="ironman",
+        goal_date=race.isoformat(),
+        plan_start=_PREP_START.isoformat(),
+        solve_result_json=solve_json,
+        solver_version=SOLVER_VERSION,
+        athlete_state_json=athlete_json,
+    )
+    repos, plan_repo = _repos_with(active, SimpleNamespace(id=5, revision=1))
+    repos.intervals_client = client
+    monkeypatch.setattr(clock, "today", lambda: today)
+
+    out = run_replan(
+        repos=repos,
+        progress=_progress,
+        maybe_get_coach=lambda: None,
+        today=today,
+        resume_date=resume_date,
+    )
+
+    assert out["status"] == "ok"
+    cutoff = plan_repo.deleted_from
+    replanned = json.loads(plan_repo.updated_solve_json)["sessions"]
+    return (
+        [s for s in planned if s["date"] >= cutoff],
+        [s for s in replanned if s["date"] >= cutoff],
+    )
+
+
+def _top_ride(sessions: list[dict]) -> float:
+    return max(s["duration_minutes"] for s in sessions if s["sport"] == "cycling")
+
+
+def _first_threshold_reps(sessions: list[dict]) -> tuple[int, float]:
+    """Repeats and minutes per repeat of the first threshold ride."""
+    ride = min(
+        (s for s in sessions if s["activity_key"] == "bike_threshold"),
+        key=lambda s: s["date"],
+    )
+    block = next(s for s in ride["workout"]["steps"] if s["type"] == "repeat")
+    return block["iterations"], block["steps"][0]["duration_seconds"] / 60
+
+
+class TestReplanKeepsTheAthletesLevel:
+    """An athlete who did the plan keeps the plan's long sessions on a replan."""
+
+    def test_an_athlete_on_plan_keeps_the_top_ride(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        planned, replanned = _replanned_prep(monkeypatch, weeks=24, replan_week=9)
+        assert _top_ride(planned) >= 290
+        assert _top_ride(replanned) >= 290
+
+    def test_the_interval_sets_rotate_on_from_the_weeks_behind(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        planned, replanned = _replanned_prep(monkeypatch, weeks=24, replan_week=9)
+        reps, minutes = _first_threshold_reps(planned)
+        new_reps, new_minutes = _first_threshold_reps(replanned)
+        assert new_reps == reps
+        assert new_minutes == pytest.approx(minutes, abs=2.0)
+
+    def test_one_missed_week_turns_no_key_session_optional(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        planned, replanned = _replanned_prep(
+            monkeypatch, weeks=24, replan_week=10, missed_week=9
+        )
+        assert [s["slot_id"] for s in planned if s["optional"]] == []
+        assert [s["slot_id"] for s in replanned if s["optional"]] == []
+
+    @pytest.mark.parametrize(
+        ("weeks", "replan_week", "b_race_week"),
+        [(24, 19, None), (24, 20, None), (28, 23, None), (36, 31, 28)],
+    )
+    def test_the_taper_is_measured_on_the_peak_behind_the_athlete(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        weeks: int,
+        replan_week: int,
+        b_race_week: int | None,
+    ) -> None:
+        """One light load week is left ahead; the taper opens three weeks out."""
+        planned, replanned = _replanned_prep(
+            monkeypatch, weeks=weeks, replan_week=replan_week, b_race_week=b_race_week
+        )
+        taper = (_PREP_START + timedelta(weeks=weeks - 3)).isoformat()
+        first_ride = _top_ride([s for s in planned if s["date"] >= taper])
+        assert first_ride == pytest.approx(200, abs=5)
+        assert _top_ride([s for s in replanned if s["date"] >= taper]) == first_ride
+
+    @pytest.mark.parametrize(
+        ("weeks", "replan_week", "done", "ride"),
+        [
+            (24, 19, 1.0, 200),
+            (24, 20, 0.9, 200),
+            (28, 23, 0.95, 200),
+            (28, 23, 0.8, 125),
+        ],
+    )
+    def test_the_first_taper_week_keeps_its_threshold_sessions(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        weeks: int,
+        replan_week: int,
+        done: float,
+        ride: int,
+    ) -> None:
+        """The easy sessions make the room; at 80 % the long ride shortens too."""
+        _planned, replanned = _replanned_prep(
+            monkeypatch, weeks=weeks, replan_week=replan_week, done=done
+        )
+        week = [s for s in replanned if s["week_index"] + 1 == weeks - 2]
+        booked = {s["activity_key"] for s in week if not s["optional"]}
+        assert {"bike_threshold", "run_threshold", "swim_threshold"} <= booked
+        assert _top_ride(week) == pytest.approx(ride, abs=5)
+
+    def test_the_second_taper_week_keeps_its_longest_ride(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The tempo run is a minute short: a shorter easy session makes the room."""
+        _planned, replanned = _replanned_prep(
+            monkeypatch, weeks=24, replan_week=20, done=0.6
+        )
+        week = [s for s in replanned if s["week_index"] + 1 == 23]
+        booked = [s for s in week if not s["optional"]]
+        assert "run_aerobic_tempo" in {s["activity_key"] for s in booked}
+        assert _top_ride(booked) == _top_ride(week) >= 60
+
+    @pytest.mark.parametrize(("done", "week"), [(0.9, 22), (0.7, 23)])
+    def test_a_taper_without_a_shorter_easy_session_keeps_its_threshold_run(
+        self, monkeypatch: pytest.MonkeyPatch, done: float, week: int
+    ) -> None:
+        """A basic week holds one easy ride: it makes the room, not the run."""
+        _planned, replanned = _replanned_prep(
+            monkeypatch, weeks=24, replan_week=20, done=done, tier="basic"
+        )
+        sessions = [s for s in replanned if s["week_index"] + 1 == week]
+        booked = {s["activity_key"] for s in sessions if not s["optional"]}
+        assert {"bike_threshold", "run_threshold", "swim_threshold"} <= booked
+
+    def test_the_weeks_around_a_b_race_do_not_lower_the_peak(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The half in week 28 leaves a race week and an eased week behind."""
+        _planned, replanned = _replanned_prep(
+            monkeypatch, weeks=36, replan_week=30, b_race_week=28
+        )
+        assert _top_ride(replanned) >= 270
+
+
+class TestAMidWeekResumeCountsWhatIsLeft:
+    def test_the_first_session_of_a_kind_still_to_come_reads_session_one(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The days before the resume date leave the plan, and the count."""
+        resume = _PREP_START + timedelta(weeks=10, days=3)
+        _planned, replanned = _replanned_prep(
+            monkeypatch, weeks=31, replan_week=10, resume_date=resume
+        )
+        ride = min(
+            (s for s in replanned if s["activity_key"] == "bike_threshold"),
+            key=lambda s: s["date"],
+        )
+        assert "Session 2 of" not in str(ride["why_details"])
 
 
 class TestReplanErrors:

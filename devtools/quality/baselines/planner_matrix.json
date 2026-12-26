@@ -1,7 +1,7 @@
 {
   "instrument": "planner_matrix",
   "command": "make run-devtool TOOL=planner_score_quality ARGS='--matrix --json'",
-  "measured_on": "2026-11-09, on rulebook 6: the 14 cells of the race plans on offer. What reads off band, and why: the half marathon's 10-week plan has one easier week in nine (recovery_cadence), and its 12-week plan tests in two of its three easier weeks (recovery_week_test_frequency); a high-volume athlete's first week is the moderate tier's test week (first_week_fit); the ramp's 10-minute step floor opens a low-volume athlete's long session a little above their recent longest (first_long_session_fit); the 36-week Ironman's base runs long (phase_share_base). Each cell's per_rule holds its readings.",
+  "measured_on": "2026-12-24, on rulebook 6: the 14 cells of the race plans on offer. What reads off band, and why: the half marathon's 10-week plan has one easier week in nine (recovery_cadence), and its 12-week plan tests in two of its three easier weeks (recovery_week_test_frequency); a high-volume athlete's first week is the moderate tier's test week (first_week_fit); the ramp's 10-minute step floor opens a low-volume athlete's long session a little above their recent longest (first_long_session_fit); the 36-week Ironman's base runs long (phase_share_base); the Ironman plans arrive on race day a little fresher than the band's top (race_day_freshness_ratio): a load week now leads into the three-week taper and the athlete arrives fitter, so the 36-week plan reads 0.50 against 0.49. Each cell's per_rule holds its readings.",
   "precision": "Measured readings rounded to 4 decimals. The gate compares with a 1e-3 epsilon (tests/devtools/test_scorecard_baselines.py::EPSILON).",
   "cells": {
     "half_ironman_moderate": {
@@ -173,7 +173,7 @@
       }
     },
     "ironman_moderate": {
-      "composite": 0.0005,
+      "composite": 0.0011,
       "per_rule": {
         "brick_pairs_with_key_ride": 0.0,
         "brick_weeks": 0.0,
@@ -197,7 +197,7 @@
         "peak_weekly_hours": 0.0,
         "phase_share_base": 0.0,
         "phase_share_build": 0.0,
-        "race_day_freshness_ratio": 0.0178,
+        "race_day_freshness_ratio": 0.0382,
         "race_pace_long_bike_peak": 0.0,
         "race_pace_ride_ends_at_effort": 0.0,
         "race_week_volume": 0.0,
@@ -229,7 +229,7 @@
       }
     },
     "ironman_moderate_high": {
-      "composite": 0.0071,
+      "composite": 0.0079,
       "per_rule": {
         "brick_pairs_with_key_ride": 0.0,
         "brick_weeks": 0.0,
@@ -253,7 +253,7 @@
         "peak_weekly_hours": 0.0,
         "phase_share_base": 0.0,
         "phase_share_build": 0.0,
-        "race_day_freshness_ratio": 0.0541,
+        "race_day_freshness_ratio": 0.083,
         "race_pace_long_bike_peak": 0.0,
         "race_pace_ride_ends_at_effort": 0.0,
         "race_week_volume": 0.0,
@@ -285,7 +285,7 @@
       }
     },
     "ironman_moderate_low": {
-      "composite": 0.0005,
+      "composite": 0.001,
       "per_rule": {
         "brick_pairs_with_key_ride": 0.0,
         "brick_weeks": 0.0,
@@ -309,7 +309,7 @@
         "peak_weekly_hours": 0.0,
         "phase_share_base": 0.0,
         "phase_share_build": 0.0,
-        "race_day_freshness_ratio": 0.0063,
+        "race_day_freshness_ratio": 0.0229,
         "race_pace_long_bike_peak": 0.0,
         "race_pace_ride_ends_at_effort": 0.0,
         "race_week_volume": 0.0,
@@ -341,7 +341,7 @@
       }
     },
     "ironman_moderate_wide": {
-      "composite": 0.0032,
+      "composite": 0.0044,
       "per_rule": {
         "brick_pairs_with_key_ride": 0.0,
         "brick_weeks": 0.0,
@@ -365,7 +365,7 @@
         "peak_weekly_hours": 0.0,
         "phase_share_base": 0.1288,
         "phase_share_build": 0.0,
-        "race_day_freshness_ratio": 0.0268,
+        "race_day_freshness_ratio": 0.0681,
         "race_pace_long_bike_peak": 0.0,
         "race_pace_ride_ends_at_effort": 0.0,
         "race_week_volume": 0.0,
@@ -416,7 +416,7 @@
       }
     },
     "running_half_marathon_moderate_high": {
-      "composite": 0.0278,
+      "composite": 0.0277,
       "per_rule": {
         "form_floor": 0.0,
         "load_pricing_agreement": 0.0,
@@ -427,7 +427,7 @@
         "recovery_week_depth": 0.0,
         "recovery_week_test_frequency": 0.1556,
         "run_long_fueling_cue_coverage": 0.0,
-        "taper_quality_share": 0.0246,
+        "taper_quality_share": 0.0245,
         "taper_session_frequency": 0.0,
         "taper_volume_drop": 0.0,
         "vo2max_in_base": 0.0,
@@ -465,7 +465,7 @@
         "recovery_week_depth": 0.0,
         "recovery_week_test_frequency": 0.0,
         "run_long_fueling_cue_coverage": 0.0,
-        "taper_quality_share": 0.0416,
+        "taper_quality_share": 0.0414,
         "taper_session_frequency": 0.0,
         "taper_volume_drop": 0.0,
         "vo2max_in_base": 0.0,

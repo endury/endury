@@ -19,7 +19,11 @@ from endury.planner.activity.config import (
     MODERATE_HARDNESS,
 )
 from endury.planner.activity.registry import register_activity
-from endury.planner.activity.shapes.base import FixedProtocolActivity
+from endury.planner.activity.shapes.base import (
+    FixedProtocolActivity,
+    _dur_seconds,
+    _rpe_target,
+)
 from endury.planner.activity.shapes.land import (
     FixedBlockActivity,
     IntervalPiecewiseActivity,
@@ -27,6 +31,7 @@ from endury.planner.activity.shapes.land import (
     LinearDurationActivity,
     OverUnderActivity,
 )
+from endury.planner.activity.steps import WorkoutStep
 from endury.planner.foundations.types import (
     ActivityFamily,
     ActivityKey,
@@ -744,6 +749,28 @@ register_activity(
 
 # Test protocol
 
+_FTP_TIME_TRIAL = (
+    "Time trial — 20 min all-out, as even as you can. FTP = 0.95 x average power."
+)
+
+#: The published protocol: an all-out opener, well recovered from, before the
+#: 20 minutes. Each lead clause holds no digit, so the watch shows it.
+_FTP_TEST_STEPS = tuple(
+    WorkoutStep(
+        type=step_type,
+        duration=_dur_seconds(minutes * 60.0),
+        target=_rpe_target(rpe),
+        description=description,
+    )
+    for step_type, minutes, rpe, description in (
+        ("warmup", 10.0, 3, "Easy warm-up"),
+        ("interval", 5.0, 9, "All-out opener — hard and even, before the test"),
+        ("recovery", 10.0, 2, "Easy spin — recover fully before the test"),
+        ("interval", 20.0, 9, _FTP_TIME_TRIAL),
+        ("cooldown", 10.0, 2, "Easy cool-down"),
+    )
+)
+
 register_activity(
     FixedProtocolActivity(
         key=ActivityKey.BIKE_FTP_TEST,
@@ -769,16 +796,15 @@ register_activity(
         tss_min=60.0,
         tss_max=80.0,
         target_preference=TargetPreference.RPE_FIRST,
-        protocol_duration_min=20.0,
+        # _FTP_TEST_STEPS by effort: both all-out efforts are the protocol,
+        # the easy minutes before each the warm-up.
+        protocol_duration_min=25.0,
         warmup_min=20.0,
-        cooldown_min=15.0,
+        cooldown_min=10.0,
         if_warmup=0.55,
         if_protocol=1.05,
         if_cooldown=0.45,
-        protocol_description=(
-            "20 min all-out effort — establish FTP: "
-            "warm up 20 min including a 5-min all-out opener and 10 min easy "
-            "before the 20-min TT. FTP = 0.95 x 20-min average power."
-        ),
+        protocol_description=_FTP_TIME_TRIAL,
+        protocol_steps=_FTP_TEST_STEPS,
     )
 )

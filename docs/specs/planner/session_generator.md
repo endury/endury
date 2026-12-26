@@ -125,7 +125,8 @@ Status legend: `[x]` holds · `[!]` violated (see Known violations) · `[~]` par
   longest, whichever is longer: `REHEARSAL_STEP_FRACTION` (0.25), or the variant's own
   `max_step` (the Ironman BASIC big ride 0.3) (`_holds_race_sim`). A rehearsal that fires books
   its menu minimum. Otherwise the week resolves its slot groups as a routine PEAK LOAD
-  week. A week that falls back MUST be reported to the athlete by the
+  week. A week that falls back MUST be reported to the athlete, unless a replan has it
+  behind it (R-CC-005), by the
   planning layer with its cause (`endury.planning.generate_plan.rehearsal_skipped_warning`):
   when the long rehearsal's minimum fits its share of the plan's biggest PEAK LOAD week
   and is more than its step past the longest long run before its week, the long run had
@@ -154,7 +155,11 @@ Status legend: `[x]` holds · `[!]` violated (see Known violations) · `[~]` par
   four weeks later at some. The fitness tests of a race preparation are the cadence specs
   (a maintenance block tests through its rotations instead, from week 5: R-SESS-B-000):
   every athlete tests in week 1 and every eight weeks, whatever the horizon and volume,
-  and never in the peak. The import-time day-layout lints replay every layout with no cadence firing and
+  and never in the peak. The Ironman MODERATE menu tests the bike on Tuesday, the run on
+  Thursday and the swim on Friday in week 1 and in BASE recovery weeks, and in BUILD
+  recovery weeks the swim on Thursday, the bike on Friday and the run on Sunday, so the
+  easier days come first. A cadence spec MAY also be a test week's easy stand-in
+  (`mod_base_wed_ride_easy`, `mod_bld_rec_tue_easy`). The import-time day-layout lints replay every layout with no cadence firing and
   with each interval the menu names firing (`contracts._check_tier_days`).
   (`tests/planner/test_session_generator.py::TestCadenceWeeks`)
 
@@ -218,8 +223,15 @@ Status legend: `[x]` holds · `[!]` violated (see Known violations) · `[~]` par
   BUILD sweet-spot ride shares `him_long_bike`, and the PEAK long ride and long swim of
   the sprint, olympic and half-Ironman menus and the Ironman PEAK rides carry their
   goal's progression. The Ironman race-distance swim (R-SESS-B-006) is a `race_sim`
-  variant of the PEAK long swim, so it rides the race-sim week, the one weekend exempt
-  from the step.
+  variant of the PEAK long swim (MODERATE's sits in its own slot), so it rides the
+  race-sim week, the one weekend exempt from the step.
+  A session without a progression has no last booking to step from. A run or ride MUST be
+  capped at one step over its sport's `_PROGRESSIVE_FLOOR` (75 min running, 90 cycling),
+  which holds one authored above that at its menu minimum. A swim MUST NOT be capped: it
+  takes its week's place in its authored metres. *Until 2026-12-24 a swim was capped too;
+  one step over the 30-minute swimming floor ends below every swim's menu minimum, so each
+  swim without a progression sat at its minimum all phase.*
+  (`TestRangesWithoutAProgression`)
 
 
 - `[x]` **R-SESS-014**: When the sum of session minimums exceeds the week's capacity ceiling,
@@ -243,7 +255,7 @@ Status legend: `[x]` holds · `[!]` violated (see Known violations) · `[~]` par
   and every kept session solves at a duration the materializer will honour. In TAPER- and
   RACE-mode weeks the partial-lift compromise is refused: when headroom cannot fund the
   full lifts (lift ratio < 1), the pass MUST drop the largest-lift non-progressive,
-  non-test, non-key session outright and re-fit — a taper sheds sessions to protect race-day
+  non-test, non-key session outright (an easy one first where R-SESS-038 says so) and re-fit — a taper sheds sessions to protect race-day
   freshness rather than carrying floor-inflated bookings (measured +0.0005 on the
   running_marathon_basic composite via taper_volume_drop, all other matrix cells
   unmoved). A brick run
@@ -344,7 +356,10 @@ Status legend: `[x]` holds · `[!]` violated (see Known violations) · `[~]` par
   easy run, which is that week's long run, and the 100K taper Sunday easy run, which
   otherwise outruns the capped Saturday; race weeks author no long run. The
   half-Ironman and half-marathon menus ease their taper long run (2026-09-29, V9's
-  taper residual).
+  taper residual), triathlon maintenance its recovery long run, and the Ironman its
+  MODERATE recovery Sunday runs in BASE and BUILD (`mod_rec_sun_run`,
+  `mod_bld_rec_sun_run`; until 2026-12-24 the first recovery week ran 75 minutes after a
+  longest run of 76).
   *Why:* those slots are not on the ramp, and their bounds (competitive 50K recovery
   90-120, taper 140-165 min) assume an athlete already at 3-4 h. The default competitive
   trail 50K at 12 weeks (recent longest 60 min) ran long runs of 68, 76, 84 then a 90-min
@@ -396,10 +411,14 @@ Status legend: `[x]` holds · `[!]` violated (see Known violations) · `[~]` par
   session to fill around them; the default athlete (8.5 h, longest ride 90, longest run
   60) opens at 0.85 of the tier and holds within 5 % of it from week 6, its test weeks at
   0.91 (maintainer).
+  *Amended 2026-12-24:* outside `MAINTAIN` the generic-floor step cap described above now
+  reaches runs and rides only, never a swim (R-SESS-013); maintenance blocks are unchanged.
 - `[x]` **R-SESS-036**: A race week (`mode_key == "race"`) MUST book at most its goal's
   share (`RACE_WEEK_SHARE`) of the biggest load week booked before it, each load week
-  counted at its emitted targets up to its sizing budget. The share is the top of each
-  goal's band: 0.65 for the 5K, 0.60 for the 10K, 0.55 for the half
+  counted at its emitted targets up to its sizing budget. On a replan with a load week
+  still ahead the athlete's current weekly hours count as one too: the peak may lie
+  behind it. A replan with none ahead has no yardstick, and neither share applies
+  (nor R-SESS-038's). The share is the top of each goal's band: 0.65 for the 5K, 0.60 for the 10K, 0.55 for the half
   marathon and 0.45 for the marathon (the taper literature,
   `docs/research/endurance_methodology.md` §6, Race Week in Road Running: the shorter
   the race, the larger its race week), 0.40 for triathlon (long course 19-40 %, short
@@ -483,7 +502,8 @@ Status legend: `[x]` holds · `[!]` violated (see Known violations) · `[~]` par
   times the default volume holds the same sessions but for hard taper and race-week ones
   (`tests/planner/test_optional_sessions.py`); before, the small one held 7-64 fewer.
 - `[x]` **R-SESS-038**: A taper week (`mode_key == "taper"`) MUST book at most
-  `TAPER_WEEK_SHARE` (0.75) of the biggest load week booked before it, and no more than
+  `TAPER_WEEK_SHARE` (0.75) of the biggest load week booked before it (on a replan with
+  a load week still ahead the athlete's current weekly hours count as one, R-SESS-036), and no more than
   the taper week before it: the top of the 50-75 % of peak taper weeks hold at
   (`docs/research/triathlon_long_course.md` §7, `trail_running.md`
   §11.2). Volume falls, intensity holds (`_shape_taper_week`, before capacity fitting):
@@ -495,7 +515,10 @@ Status legend: `[x]` holds · `[!]` violated (see Known violations) · `[~]` par
   target only as far as that takes them. No easy or long session outgrows the previous
   taper week's longest session of its sport. A taper week whose floors cannot reach the
   share is otherwise left as it was: shortening it would only make room for a session
-  the capacity fit drops. *Why:* a one-week taper is booked at its menu minimums, which
+  the capacity fit drops. In a taper measured on the athlete's current weekly hours the
+  week's ceiling can be tighter than the share: when it cannot lift every session to its
+  card (R-SESS-030), an easy session goes, optional, before a quality one: the week's
+  longest of its sport only when no shorter one is left. *Why:* a one-week taper is booked at its menu minimums, which
   do not scale with the athlete: the basic trail 50K at 0.75 of the default volume ran a
   3.3 h taper after a 3.9 h peak (0.85). Lowering the capacity ceiling's taper factor
   instead (0.85 → 0.75) made 138 threshold, tempo and interval sessions leave their
@@ -543,6 +566,30 @@ Status legend: `[x]` holds · `[!]` violated (see Known violations) · `[~]` par
   week); the booked sessions match the menus without the rides, their hours within 5
   seconds (`tests/planner/test_optional_extras.py`). The `bike_recovery` card's window
   widened to 8-22 TSS so a 30-min spin renders 30 min.
+
+### Why text
+- `[x]` **R-SESS-043**: Every materialized session MUST carry its why as up to three
+  paragraphs, after the note of an optional session (R-SESS-037) when it has one
+  (`sessions/why.py`):
+  - *The session's purpose*: the authored `why` of the Variant or Slot that placed it,
+    the family sentence (`FAMILY_WHY`) when none is authored. A fitness test reads its
+    slot's why only when that slot's own activity is the test; a test reached through a
+    rotation, booked in another session's slot (R-SESS-042) or injected reads the family
+    sentence. A session R-SESS-031 eased keeps the why that rule gives it.
+  - *Its position*: "Session N of M of this kind in this phase.", counted per
+    progression, or per slot and activity without one, inside its phase, its recovery weeks
+    and a tune-up race's week apart. It MUST be left out for a single session and MUST
+    NOT name a size. After a replan the count is of the sessions left, and says so, in a
+    phase already under way only; a replan that resumes mid-week counts from that day.
+  - *Its week*: every week names its kind and its number in the whole plan ("Peak week 19
+    of 24."), a load week by its own phase and with the date of the next recovery week.
+    After a replan the number MUST continue from `prior_weeks`. A test in a recovery week
+    MUST ask for full effort.
+
+  *Why:* until 2026-12-24 the position counted across phases and quoted a growth
+  ("building 90 → 300 min across it") that recovery weeks and mixed sessions broke, every
+  load week was a "Build week", and a replan restarted both counts.
+  (`tests/planner/test_why.py`)
 
 ### Brick pairing
 - `[x]` **R-SESS-015**: A spec with `is_brick_pair=True` MUST set `brick_partner` to the
@@ -762,6 +809,13 @@ changed what the layer *is*, not just what it does.
   menu's start assumes an athlete who already does those sessions; Endury knows the
   athlete's longest, and opening at twice it is the
   injury spike. Default profiles now move (24 of 28 scenarios).*
+
+  *Amended 2026-12-24 (R-SESS-013): the floor-based fallback for non-progressive specs no
+  longer reaches swims. They climb their authored range, and a replan books the same place
+  in it as the plan it replaces, because the place is read on the plan's own timeline. The
+  half-Ironman MODERATE swims 0.75, 1.22, 1.50 and 1.81 h more over 16, 20, 24 and 28
+  weeks (33.5, 42.5, 51.3 and 60.6 h now), at most 0.24 h of it in one week; its rides and
+  runs do not move.*
 
 - **V1–V3 — resolved by deletion.** Dead `Progression.bands`/step-cap metadata and the
   unenforced `MenuContract.max_z6_minutes`: the runtime was already the source of truth,

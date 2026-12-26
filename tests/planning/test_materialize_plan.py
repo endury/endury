@@ -9,14 +9,18 @@ from endury.planner.activity import get_activity
 from endury.planner.foundations.request import SchedulePreferences
 from endury.planner.foundations.types import (
     ActivityKey,
+    AmbitionLevel,
     GoalType,
+    PhaseRequest,
     RaceGoal,
     SessionOrigin,
     SportType,
     TestProtocol,
     WeekMode,
 )
+from endury.planner.phase.phase_planner import plan_phases
 from endury.planning.materialize_plan import materialize_sessions
+from endury.planning.wire.macro import serialize_macro_plan
 
 _MONDAY = date(2026, 1, 5)
 
@@ -101,6 +105,35 @@ class TestMaterializeSessions:
             p["week_index"] for p in payloads if p["week_index"] in recovery_weeks
         }
 
+    def test_the_week_after_a_long_b_race_is_a_recovery_week_of_the_macro_plan(
+        self,
+    ) -> None:
+        """A pause reads it there: a light week is not cut again on the return."""
+        start = date(2027, 1, 4)
+        plan = plan_phases(
+            PhaseRequest(
+                goals=[
+                    RaceGoal(
+                        GoalType.IRONMAN, start + timedelta(weeks=36, days=-1), "A"
+                    ),
+                    RaceGoal(
+                        GoalType.HALF_IRONMAN, start + timedelta(weeks=28, days=-1), "B"
+                    ),
+                ],
+                training_start=start,
+                ambition=AmbitionLevel.MODERATE,
+            )
+        )
+        macro = serialize_macro_plan(
+            plan,
+            [],
+            ambition=AmbitionLevel.MODERATE,
+            plan_start=start.isoformat(),
+            coaching_brief="",
+        )
+        assert plan.weeks[28].mode is WeekMode.RACE_RECOVERY
+        assert macro["weeks"][28]["is_recovery"]
+
     def test_test_sessions_get_test_intent(self) -> None:
         result = _ironman_result()
         test_slots = {
@@ -114,6 +147,24 @@ class TestMaterializeSessions:
             assert "time trial" in payloads[slot_id]["coaching_intent"].lower()
         regular = next(p for sid, p in payloads.items() if sid not in test_slots)
         assert "time trial" not in regular["coaching_intent"].lower()
+
+    def test_a_replan_takes_up_the_set_rotation_where_the_plan_left_it(self) -> None:
+        """Threshold rides turn through three sets, the first with the longest reps."""
+        result = _ironman_result()
+
+        def _first_rep_minutes(rides_before: int) -> float:
+            before = {ActivityKey.BIKE_THRESHOLD: rides_before}
+            ride = next(
+                p
+                for p in materialize_sessions(result, None, before)
+                if p["activity_key"] == "bike_threshold"
+            )
+            reps = next(s for s in ride["workout"]["steps"] if s["type"] == "repeat")
+            return reps["steps"][0]["duration_seconds"] / 60
+
+        assert _first_rep_minutes(0) > 12
+        assert _first_rep_minutes(1) <= 12
+        assert _first_rep_minutes(3) == _first_rep_minutes(0)
 
     def test_every_session_carries_a_why_and_the_long_rides_carry_cues(self) -> None:
         payloads = materialize_sessions(_ironman_result(), None)

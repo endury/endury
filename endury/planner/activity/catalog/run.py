@@ -215,7 +215,7 @@ register_activity(
         cooldown_min=10.0,
         if_warmup=0.65,
         if_main=0.94,
-        if_cooldown=0.55,
+        if_cooldown=0.65,
         threshold_tss_per_hour=RUNNING_THRESHOLD_TSS_PER_HOUR,
         main_rpe=6,
     )
@@ -234,14 +234,14 @@ register_activity(
         ),
         hardness=HARD_HARDNESS,
         tss_min=40.0,
-        tss_max=84.0,
+        tss_max=90.0,
         target_preference=TargetPreference.PACE_FIRST,
         warmup_min=10.0,
         cooldown_min=10.0,
         if_warmup=0.65,
-        if_cooldown=0.55,
+        if_cooldown=0.65,
         if_work=0.96,
-        if_rest=0.55,
+        if_rest=0.65,
         threshold_tss_per_hour=RUNNING_THRESHOLD_TSS_PER_HOUR,
         rep_count_min=4,
         rep_count_max=6,
@@ -345,7 +345,7 @@ register_activity(
         if_main_start=0.75,
         if_main_end=0.95,
         cooldown_min=10.0,
-        if_cooldown=0.55,
+        if_cooldown=0.65,
         rpe_start=3,
         rpe_end=7,
         progression_steps=4,
@@ -496,7 +496,7 @@ register_activity(
 
 # Marathon-specific progressive long run: easy base (~0.72) → marathon pace
 # (~0.85) in the final third.  Distinct from RUN_LONG_PROGRESSION (which
-# tops out at IF 0.88 for HIM/IM) — this variant targets true full-
+# tops out at IF 0.88 for the half distance) — this variant targets true full-
 # marathon goals where the late-MP segment is the specific stimulus.
 register_activity(
     ProgressiveBlockActivity(
@@ -660,7 +660,6 @@ register_activity(
                 GoalType.RUNNING_HALF_MARATHON,
                 GoalType.RUNNING_MARATHON,
                 GoalType.HALF_IRONMAN,
-                GoalType.IRONMAN,
             ),
             phases=(PhaseType.BUILD, PhaseType.PEAK),
             recovery_ok=False,
@@ -679,6 +678,45 @@ register_activity(
         if_cooldown=0.55,
         rpe_start=3,
         rpe_end=6,
+        progression_steps=3,
+        threshold_tss_per_hour=RUNNING_THRESHOLD_TSS_PER_HOUR,
+        easy_hr_band=LONG_EASY_HR_BAND,
+    )
+)
+
+# The Ironman's own long progression: it finishes at full-distance race pace,
+# the RUN_BRICK_IM_TEMPO effort, not at RUN_LONG_PROGRESSION's 0.88, which is
+# half-distance effort. Same warm-up, cool-down and steps.
+register_activity(
+    ProgressiveBlockActivity(
+        key=ActivityKey.RUN_LONG_IM_PROGRESSION,
+        sport=SportType.RUNNING,
+        family=ActivityFamily.LONG,
+        capability_profile=_capability(
+            family=ActivityFamily.LONG,
+            stimulus_tags=(
+                ActivityStimulusTag.LONG_ENDURANCE,
+                ActivityStimulusTag.PROGRESSION,
+                ActivityStimulusTag.RACE_SPECIFIC,
+            ),
+            goals=(GoalType.IRONMAN,),
+            phases=(PhaseType.BUILD, PhaseType.PEAK),
+            recovery_ok=False,
+            taper_ok=True,
+        ),
+        hardness=MODERATE_HARDNESS,
+        tss_min=55.0,
+        tss_max=210.0,
+        target_preference=TargetPreference.HR_FIRST,
+        work_target_preference=TargetPreference.PACE_FIRST,
+        warmup_min=15.0,
+        if_warmup=0.72,
+        if_main_start=0.72,
+        if_main_end=0.82,
+        cooldown_min=15.0,
+        if_cooldown=0.55,
+        rpe_start=3,
+        rpe_end=5,
         progression_steps=3,
         threshold_tss_per_hour=RUNNING_THRESHOLD_TSS_PER_HOUR,
         easy_hr_band=LONG_EASY_HR_BAND,
@@ -783,11 +821,10 @@ register_activity(
         rpe=4,
         step_type="interval",
         step_description=(
-            "Long brick off the bike — race-simulation endurance running on "
-            "fatigued legs at full- or half-distance race effort.  Settle into rhythm "
-            "in the "
-            "first 10 min, then hold steady aerobic; practise nutrition and "
-            "form when fatigue rises."
+            "Long brick off the bike — steady aerobic running on fatigued legs, "
+            "at the calm end of full-distance race effort.  Settle into "
+            "rhythm in the first 10 min, then let heart rate hold you back; "
+            "practise nutrition and form when fatigue rises."
         ),
     )
 )

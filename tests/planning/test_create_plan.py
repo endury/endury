@@ -21,6 +21,15 @@ _TODAY = date(2026, 5, 19)  # a Tuesday: the default start is this week
 _MONDAY = "2026-05-18"  # this week's Monday
 _RACE = "2026-09-06"  # a Sunday, 16 weeks out: a horizon the scorecard checks
 
+#: ``_base_repos``' athlete runs 8 h a week; a moderate marathon plan opens
+#: near 4 h.
+_MORE_THAN_THE_PLAN = (
+    "You run about 8 hours a week, and the next three months of this plan "
+    "average about 4. The plan is written for less running than you do now, so "
+    "expect the early weeks to feel easy, and your fitness may drop below where it "
+    "is now in those months."
+)
+
 
 def _races(
     race: str = _RACE, goal: str = "running_marathon", priority: str = "A"
@@ -469,7 +478,10 @@ class TestExperimentalPlan:
         result = create_plan(repos=_repos(), races=_races(), today=_TODAY)
         assert result["status"] == "preview"
         assert result["maturity"] == "alpha"
-        assert result["caveats"] == [TIER_NOTES[PlanMaturity.ALPHA]]
+        assert result["caveats"] == [
+            _MORE_THAN_THE_PLAN,
+            TIER_NOTES[PlanMaturity.ALPHA],
+        ]
 
     def test_a_confirmed_experimental_plan_carries_the_sentence_as_a_caveat(
         self,
@@ -504,7 +516,7 @@ class TestConfirm:
         assert result["push"]["status"] == "skipped"
         assert result["caveats"]
 
-    def test_confirm_with_a_working_push_carries_no_caveat(self) -> None:
+    def test_confirm_with_a_working_push_adds_no_caveat(self) -> None:
         class _Client:
             def __init__(self) -> None:
                 self.events: list[object] = []
@@ -519,7 +531,7 @@ class TestConfirm:
             repos=repos, races=_races(), confirm=True, today=_TODAY, client=client
         )
         assert result["push"]["status"] == "ok"
-        assert result["caveats"] == []
+        assert result["caveats"] == [_MORE_THAN_THE_PLAN]
         assert client.events
 
     def test_confirm_reports_a_failed_push(self) -> None:

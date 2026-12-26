@@ -4,8 +4,10 @@ Every pending session in the window is marked skipped, its intervals.icu
 event removed, the window stored as an ``unavailable`` directive, the
 rest of the plan regenerated from the day the athlete is back, and that
 first week trimmed to the planner's post-recovery ceiling
-(``RECOVERY_CEILING_FACTOR``). With no active plan this delegates whole
-to :func:`~endury.planning.unschedule_workout.pause_without_plan`.
+(``RECOVERY_CEILING_FACTOR``), the second by less after a long break. A
+recovery week is left as planned, and so is a race week that comes second.
+With no active plan this delegates whole to
+:func:`~endury.planning.unschedule_workout.pause_without_plan`.
 
 Owns ``[today, through]`` and hands ``[through + 1, race day]`` to the
 replan. Always starts today: :func:`validate_from_date` refuses any other
@@ -26,9 +28,11 @@ from datetime import date, timedelta
 from typing import Any
 
 from endury.common import clock
+from endury.planner.foundations.types import GoalType, is_maintenance_goal
 from endury.planner.macro.capacity import RECOVERY_CEILING_FACTOR
 from endury.planning.adjust_week import (
     SessionNote,
+    WeekAdjustment,
     _note,
     _note_payload,
     _title,
@@ -36,7 +40,11 @@ from endury.planning.adjust_week import (
     plan_week_adjustment,
 )
 from endury.planning.adjust_week import _apply as _apply_week_adjustment
-from endury.planning.commit_plan import load_plan_context_summary, read_solve_payload
+from endury.planning.commit_plan import (
+    load_plan_context_summary,
+    plan_races,
+    read_solve_payload,
+)
 from endury.planning.generate_plan import SOLVER_VERSION
 from endury.planning.load_planner_metrics import PlannerRepos
 from endury.planning.plan_directives import (
@@ -76,8 +84,8 @@ _REPLAN_FAILED = (
     "failed: {message} Call replan_active_plan once that is fixed."
 )
 _TRIM_FAILED = (
-    "The plan was replanned, but the first week back could not be trimmed: "
-    "{message} It stands at full plan volume."
+    "The plan was replanned, but the {week} week back could not be trimmed: "
+    "{{message}} It stands at full plan volume."
 )
 _EMPTY_BUT_BOOKED_PREVIEW_MESSAGE = (
     "Nothing plan-side is pending in this window, but you have coach-scheduled "
@@ -101,7 +109,11 @@ _EMPTY_APPLIED_MESSAGE = (
 #: the same fraction the macro layer uses after a down week, so the ramp
 #: back is one the plan would have built anyway.
 FIRST_WEEK_REDUCE_PERCENT = round((1.0 - RECOVERY_CEILING_FACTOR) * 100)
-_FIRST_WEEK_REASON = "in your first week back"
+
+#: From this many days out the second week back is eased too, by less.
+_LONG_BREAK_DAYS = 14
+_SECOND_WEEK_FACTOR = 0.80
+SECOND_WEEK_REDUCE_PERCENT = round((1.0 - _SECOND_WEEK_FACTOR) * 100)
 
 #: The skip write, minus the row id the caller fills in per session.
 _SKIP_WRITE = {"matched_activity_id": None, "status": "skipped"}
@@ -370,6 +382,26 @@ def empty_window_outcome(
     return "ok", _EMPTY_BUT_BOOKED_APPLIED_MESSAGE
 
 
+def _days_to_cut(plan: Any, start: date, *, spare_races: bool) -> list[date]:
+    """The plan's days in the week from ``start`` that a return may cut.
+
+    A recovery week is light already, and so is a race week.
+    """
+    solve = read_solve_payload(plan)
+    first_monday = date.fromisoformat(str(plan.plan_start))
+    weeks = {
+        w["week_index"] for w in solve["macro_plan"]["weeks"] if not w["is_recovery"]
+    }
+    if spare_races:
+        weeks -= {
+            (date.fromisoformat(str(race["race_date"])) - first_monday).days // 7
+            for race in plan_races(solve)
+            if not is_maintenance_goal(GoalType(str(race["goal_type"])))
+        }
+    days = [start + timedelta(days=offset) for offset in range(7)]
+    return [day for day in days if (day - first_monday).days // 7 in weeks]
+
+
 def trim_first_week(
     *, repos: PlannerRepos, resume: date, client: Any | None
 ) -> dict[str, Any]:
@@ -378,19 +410,96 @@ def trim_first_week(
     Returns the ``first_week`` wire block; ``status`` is ``error`` when the
     adjust verb refused, and the replan stands regardless.
     """
-    through = resume + timedelta(days=6)
+    return _trim_week_back(
+        repos=repos,
+        start=resume,
+        client=client,
+        factor=RECOVERY_CEILING_FACTOR,
+        reason="in your first week back",
+    )
+
+
+def trim_second_week(
+    *, repos: PlannerRepos, resume: date, client: Any | None
+) -> dict[str, Any]:
+    """Cut the second week from ``resume``, by less (:func:`eases_second_week`)."""
+    return _trim_week_back(
+        repos=repos,
+        start=resume + timedelta(weeks=1),
+        client=client,
+        factor=_SECOND_WEEK_FACTOR,
+        reason="in your second week back",
+        spare_races=True,
+    )
+
+
+def _first_day_out(repos: PlannerRepos, plan: Any, start: date) -> date:
+    """The day a break that is on by ``start`` began.
+
+    A pause leaves skipped sessions behind and a directive empties whole
+    weeks: both count. Rest days before the first of them do not.
+    """
+    rows = [
+        (date.fromisoformat(str(row.date)), str(row.status) == "skipped")
+        for row in repos.plan.get_sessions(plan.id)
+        if str(row.date) < start.isoformat()
+    ]
+    before_plan = date.fromisoformat(str(plan.plan_start)) - timedelta(days=1)
+    trained = max((day for day, skipped in rows if not skipped), default=before_plan)
+    empty_from = next_monday(trained) if (start - trained).days > 7 else start
+    return min([empty_from, *(day for day, _ in rows if day > trained)])
+
+
+def eases_second_week(repos: PlannerRepos, resume: date, start: date) -> bool:
+    """Whether the break is long and the second week back has days to cut."""
+    plan = repos.plan.get_active()
+    days_out = (resume - _first_day_out(repos, plan, start)).days
+    second = resume + timedelta(weeks=1)
+    return days_out >= _LONG_BREAK_DAYS and bool(
+        _days_to_cut(plan, second, spare_races=True)
+    )
+
+
+def _trim_week_back(
+    *,
+    repos: PlannerRepos,
+    start: date,
+    client: Any | None,
+    factor: float,
+    reason: str,
+    spare_races: bool = False,
+) -> dict[str, Any]:
+    """Cut the seven days from ``start`` to ``factor`` of plan.
+
+    The days of a recovery week stay as planned: cutting an already light
+    week again would leave the athlete almost without training.
+    """
+    plan = repos.plan.get_active()
+    days = _days_to_cut(plan, start, spare_races=spare_races)
     try:
-        adjustment = plan_week_adjustment(
-            repos=repos,
-            factor=RECOVERY_CEILING_FACTOR,
-            reason_phrase=_FIRST_WEEK_REASON,
-            today=resume,
-            through=through,
+        adjustment = (
+            plan_week_adjustment(
+                repos=repos,
+                factor=factor,
+                reason_phrase=reason,
+                today=days[0],
+                through=days[-1],
+            )
+            if days
+            else WeekAdjustment(plan, (start, start + timedelta(days=6)), [], [], [])
         )
     except ValueError as exc:
         return {"status": "error", "message": str(exc)}
 
+    reduce_percent = round((1.0 - factor) * 100)
+    first_day, last_day = adjustment.window
     changes = adjustment.changes
+    if changes:
+        message = f"Trimmed {len(changes)} session(s) by {reduce_percent}% {reason}."
+    elif days:
+        message = f"Nothing {reason} could be shortened."
+    else:
+        message = f"Nothing was trimmed {reason}: it is a recovery week already."
     push = (
         _apply_week_adjustment(repos=repos, adjustment=adjustment, client=client)
         if changes
@@ -398,8 +507,8 @@ def trim_first_week(
     )
     return {
         "status": "ok" if changes else "empty",
-        "window": {"from": resume.isoformat(), "through": through.isoformat()},
-        "reduce_percent": FIRST_WEEK_REDUCE_PERCENT,
+        "window": {"from": first_day.isoformat(), "through": last_day.isoformat()},
+        "reduce_percent": reduce_percent,
         "totals": _totals(adjustment),
         "sessions": [
             {
@@ -415,12 +524,7 @@ def trim_first_week(
         "unchanged": [_note_payload(note) for note in adjustment.unchanged],
         "untouched": [_note_payload(note) for note in adjustment.untouched],
         "push": push,
-        "message": (
-            f"Trimmed {len(changes)} session(s) by {FIRST_WEEK_REDUCE_PERCENT}% "
-            f"{_FIRST_WEEK_REASON}."
-            if changes
-            else f"Nothing {_FIRST_WEEK_REASON} could be shortened."
-        ),
+        "message": message,
     }
 
 
@@ -496,17 +600,16 @@ def _apply(
     client: Any | None,
     maybe_get_coach: Callable[[], Any] | None,
     today: date,
-) -> tuple[
-    dict[str, Any], dict[str, Any], dict[str, Any] | None, dict[str, Any] | None
-]:
-    """Skip the window, clear its events, replan, trim the week, sweep extras.
+) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]], dict[str, Any] | None]:
+    """Skip the window, clear its events, replan, trim the return, sweep extras.
 
     The skips are written first and never rolled back, so a later failure
     degrades the outcome instead of losing it. Returns ``(push, replan,
-    first_week, ad_hoc)``; ``first_week`` is ``None`` when the replan
-    failed, since there is then no week back to trim. ``ad_hoc`` runs
-    regardless of the replan's outcome — it is about the athlete's own
-    calendar, not the plan.
+    weeks_back, ad_hoc)``; ``weeks_back`` holds the first week back and,
+    after a long break, the second. It is empty when the replan failed,
+    since there is then no week back to trim. ``ad_hoc`` runs regardless of
+    the replan's outcome — it is about the athlete's own calendar, not the
+    plan.
     """
     active = pause.plan
     with repos.session.transaction():
@@ -532,12 +635,16 @@ def _apply(
         ad_hoc = clear_coach_bookings(
             client=client, today=today, through=pause.window[1]
         )
-        return push, {"status": "error", "message": str(exc)}, None, ad_hoc
+        return push, {"status": "error", "message": str(exc)}, [], ad_hoc
 
     replan = {key: result[key] for key in ("status", "action", "reasoning", "push")}
-    first_week = trim_first_week(repos=repos, resume=pause.resume_date, client=client)
+    weeks_back = [trim_first_week(repos=repos, resume=pause.resume_date, client=client)]
+    if eases_second_week(repos, pause.resume_date, today):
+        weeks_back.append(
+            trim_second_week(repos=repos, resume=pause.resume_date, client=client)
+        )
     ad_hoc = clear_coach_bookings(client=client, today=today, through=pause.window[1])
-    return push, replan, first_week, ad_hoc
+    return push, replan, weeks_back, ad_hoc
 
 
 def _leg_caveats(block: dict[str, Any], failure: str) -> list[str]:
@@ -551,22 +658,29 @@ def _leg_caveats(block: dict[str, Any], failure: str) -> list[str]:
 
 
 def _caveats(
+    repos: PlannerRepos,
     pause: PausePlan,
     push: dict[str, Any] | None,
     replan: dict[str, Any] | None,
-    first_week: dict[str, Any] | None,
+    weeks_back: list[dict[str, Any]],
     ad_hoc: dict[str, Any] | None,
 ) -> list[str]:
     """Build the caveat list the coach must relay verbatim, scope first."""
     start, through = pause.window
     caveats: list[str] = []
     if pause.to_skip:
+        second_week = (
+            f" and the second by {SECOND_WEEK_REDUCE_PERCENT}%"
+            if eases_second_week(repos, pause.resume_date, start)
+            else ""
+        )
         caveats.append(
             f"This skips {len(pause.to_skip)} session(s) from "
             f"{start.isoformat()} through {through.isoformat()}, removes them "
             "from the intervals.icu calendar, replans everything from "
             f"{pause.resume_date.isoformat()} ({pause.resume_date:%A}), and "
-            f"trims the first week back by {FIRST_WEEK_REDUCE_PERCENT}% off plan."
+            f"trims the first week back by {FIRST_WEEK_REDUCE_PERCENT}% off plan"
+            f"{second_week}. A recovery week stays as planned."
         )
     # No skips means no replan, so neither warning about one may be relayed.
     if pause.to_skip and pause.resume_date < next_monday(start):
@@ -580,21 +694,22 @@ def _caveats(
         caveats.append(str(push["message"]))
     if replan is not None:
         caveats.extend(_leg_caveats(replan, _REPLAN_FAILED))
-    if first_week is not None:
-        caveats.extend(_leg_caveats(first_week, _TRIM_FAILED))
+    for week, block in zip(("first", "second"), weeks_back, strict=False):
+        caveats.extend(_leg_caveats(block, _TRIM_FAILED.format(week=week)))
     caveats.extend(ad_hoc_caveats(ad_hoc, plan_sessions_skipped=bool(pause.to_skip)))
     return caveats
 
 
 def _response(
     *,
+    repos: PlannerRepos,
     status: str,
     pause: PausePlan,
     confirm: bool,
     message: str,
     push: dict[str, Any] | None,
     replan: dict[str, Any] | None,
-    first_week: dict[str, Any] | None,
+    weeks_back: list[dict[str, Any]],
     ad_hoc: dict[str, Any] | None,
 ) -> dict[str, Any]:
     """Build the single wire shape the preview and the apply both answer with.
@@ -614,9 +729,9 @@ def _response(
         "edited_workouts": pause.edited_workouts,
         "push": push,
         "replan": replan,
-        "first_week": first_week,
+        "first_week": weeks_back[0] if weeks_back else None,
         "ad_hoc": ad_hoc,
-        "caveats": _caveats(pause, push, replan, first_week, ad_hoc),
+        "caveats": _caveats(repos, pause, push, replan, weeks_back, ad_hoc),
         "message": message,
     }
 
@@ -684,11 +799,11 @@ def pause_training(
     start, end = pause.window
     push: dict[str, Any] | None = None
     replan: dict[str, Any] | None = None
-    first_week: dict[str, Any] | None = None
+    weeks_back: list[dict[str, Any]] = []
     ad_hoc: dict[str, Any] | None = None
 
     if pause.to_skip and confirm:
-        push, replan, first_week, ad_hoc = _apply(
+        push, replan, weeks_back, ad_hoc = _apply(
             repos=repos,
             pause=pause,
             client=client,
@@ -731,12 +846,13 @@ def pause_training(
             ad_hoc=ad_hoc,
         )
     return _response(
+        repos=repos,
         status=status,
         pause=pause,
         confirm=confirm,
         message=message,
         push=push,
         replan=replan,
-        first_week=first_week,
+        weeks_back=weeks_back,
         ad_hoc=ad_hoc,
     )

@@ -163,6 +163,7 @@ def resolve_athlete_state(
     *,
     today: date | None = None,
     source: IntervalsSource | None = None,
+    easier_weeks: frozenset[date] | None = None,
 ) -> ResolvedAthleteState:
     """Resolve every goal sport to the best available evidence.
 
@@ -180,6 +181,8 @@ def resolve_athlete_state(
         today: Reference date (defaults to the app clock).
         source: The intervals.icu source to read (defaults to the
             container's client).
+        easier_weeks: Mondays of the weeks behind a replan the plan itself
+            made light (:func:`resolve_from_intervals`).
 
     Returns:
         The resolved state, the per-sport source labels, the thresholds
@@ -192,7 +195,7 @@ def resolve_athlete_state(
     client = source or _intervals_source(repos)
     if client is not None:
         try:
-            return resolve_from_intervals(client, today, goals, reported)
+            return resolve_from_intervals(client, today, goals, reported, easier_weeks)
         except Exception as exc:  # degrade to the self-report/default chain
             logger.warning("intervals.icu state read failed: %s", exc)
     return resolve_from_intervals(_OfflineSource(), today, goals, reported)

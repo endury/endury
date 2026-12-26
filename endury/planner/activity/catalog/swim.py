@@ -119,6 +119,50 @@ register_activity(
     )
 )
 
+# intent: The long swim with a race-effort set early, easy swimming after. A
+# full-distance swim is raced a few seconds per 100 m slower than CSS (coaches
+# give CSS +2 to +8 s/100 m), between the CSS sets and the easy long swim.
+# 1,800 m of it stays under the half-distance swim, the usual ceiling for one
+# session at full-distance pace.
+register_activity(
+    SwimLinearDistanceActivity(
+        key=ActivityKey.SWIM_LONG_RACE_PACE,
+        sport=SportType.SWIMMING,
+        family=ActivityFamily.LONG,
+        capability_profile=_capability(
+            family=ActivityFamily.LONG,
+            stimulus_tags=(
+                ActivityStimulusTag.AEROBIC,
+                ActivityStimulusTag.LONG_ENDURANCE,
+                ActivityStimulusTag.RACE_SPECIFIC,
+            ),
+            goals=(GoalType.IRONMAN,),
+            phases=(PhaseType.BUILD, PhaseType.PEAK, PhaseType.TAPER),
+            recovery_ok=False,
+            taper_ok=True,
+        ),
+        hardness=EASY_HARDNESS,
+        tss_min=50.0,
+        tss_max=110.0,
+        target_preference=TargetPreference.PACE_FIRST,
+        intensity_factor=0.82,
+        rpe=3,
+        warmup_meters=400,
+        cooldown_meters=300,
+        if_warmup=0.75,
+        if_cooldown=0.72,
+        step_description="freestyle, easy: hold your form as you tire",
+        max_rep_meters=1000,
+        race_reps=3,
+        race_rep_meters=600,
+        if_race=0.95,
+        race_rpe=5,
+        race_description=(
+            "freestyle, race effort: strong and controlled, breathing settled"
+        ),
+    )
+)
+
 register_activity(
     SwimLinearDistanceActivity(
         key=ActivityKey.SWIM_RECOVERY,

@@ -88,8 +88,8 @@ def _workout_minutes(steps) -> float:
 class TestRegistryIntegrity:
     """Verify the registry contains exactly the expected entries."""
 
-    def test_registry_has_61_entries(self) -> None:
-        assert len(ACTIVITY_REGISTRY) == 61
+    def test_registry_has_63_entries(self) -> None:
+        assert len(ACTIVITY_REGISTRY) == 63
 
     def test_all_activity_keys_registered(self) -> None:
         for key in ActivityKey:
@@ -121,9 +121,9 @@ class TestBuildCatalogEnum:
         keys = build_catalog_enum()
         assert keys == sorted(keys)
 
-    def test_length_is_61(self) -> None:
+    def test_length_is_63(self) -> None:
         keys = build_catalog_enum()
-        assert len(keys) == 61
+        assert len(keys) == 63
 
     def test_all_strings(self) -> None:
         for k in build_catalog_enum():
@@ -131,13 +131,13 @@ class TestBuildCatalogEnum:
 
 
 class TestQueryActivities:
-    def test_no_filter_returns_all_61(self) -> None:
+    def test_no_filter_returns_all_63(self) -> None:
         results = query_activities()
-        assert len(results) == 61
+        assert len(results) == 63
 
     def test_filter_by_sport_running(self) -> None:
         results = query_activities(sport=SportType.RUNNING)
-        assert len(results) == 29
+        assert len(results) == 30
         assert all(a.sport == SportType.RUNNING for a in results)
 
     def test_filter_by_sport_cycling(self) -> None:
@@ -147,7 +147,7 @@ class TestQueryActivities:
 
     def test_filter_by_sport_swimming(self) -> None:
         results = query_activities(sport=SportType.SWIMMING)
-        assert len(results) == 13
+        assert len(results) == 14
         assert all(a.sport == SportType.SWIMMING for a in results)
 
     def test_filter_by_family_easy(self) -> None:
@@ -570,6 +570,44 @@ class TestFixedProtocolActivity:
             # recovery_ok stays False: it only gates the ad-hoc picker, and a
             # test is never a recovery-safe substitute there.
             assert not profile.recovery_ok
+
+
+class TestFtpTestCard:
+    """The FTP test's card draws the whole protocol, opener included."""
+
+    @staticmethod
+    def _steps():
+        act = get_activity(ActivityKey.BIKE_FTP_TEST)
+        return act, act.build(act.tss_min).steps
+
+    def test_the_opener_comes_before_the_time_trial(self) -> None:
+        act, steps = self._steps()
+        assert [(s.type, s.duration.value_seconds / 60.0) for s in steps] == [
+            ("warmup", 10.0),
+            ("interval", 5.0),
+            ("recovery", 10.0),
+            ("interval", 20.0),
+            ("cooldown", 10.0),
+        ]
+        assert _workout_minutes(steps) == act.duration_minutes_exact(70.0) == 55.0
+        assert [s.target.rpe for s in steps] == [3, 9, 2, 9, 2]
+
+    def test_the_hard_minutes_are_the_opener_and_the_trial(self) -> None:
+        act, _ = self._steps()
+        segments = act.segments(70.0)
+        assert sum(m for m, _ in segments) == 55.0
+        assert sum(m for m, i in segments if i > 1.0) == 25.0
+
+    def test_every_step_opens_with_a_label_the_watch_can_show(self) -> None:
+        """The calendar drops a label that holds a digit."""
+        _, steps = self._steps()
+        assert [s.description.split(" — ")[0] for s in steps] == [
+            "Easy warm-up",
+            "All-out opener",
+            "Easy spin",
+            "Time trial",
+            "Easy cool-down",
+        ]
 
 
 class TestPowerZoneMismatchNote:
@@ -1632,6 +1670,7 @@ class TestSwimSessionInvariants:
     SWIM_KEYS = (
         ActivityKey.SWIM_ENDURANCE,
         ActivityKey.SWIM_LONG,
+        ActivityKey.SWIM_LONG_RACE_PACE,
         ActivityKey.SWIM_RECOVERY,
         ActivityKey.SWIM_CSS,
         ActivityKey.SWIM_CSS_SHORT,
@@ -1730,6 +1769,7 @@ class TestSwimSessionInvariants:
 _SWIM_REP_CAPS: dict[ActivityKey, int] = {
     ActivityKey.SWIM_ENDURANCE: 400,
     ActivityKey.SWIM_LONG: 1000,
+    ActivityKey.SWIM_LONG_RACE_PACE: 1000,
     ActivityKey.SWIM_RECOVERY: 400,
     ActivityKey.SWIM_PULL: 400,
     ActivityKey.SWIM_KICK: 200,
@@ -1766,26 +1806,29 @@ class TestSwimLinearRepCap:
         return [float(t) for t in range(int(act.tss_min), int(act.tss_max) + 1)]
 
     @staticmethod
-    def _main_set(workout) -> list:  # type: ignore[no-untyped-def]
-        """The main set's steps in swim order, repeat blocks expanded."""
+    def _main_set(act, workout) -> list:  # type: ignore[no-untyped-def]
+        """The main set's steps in swim order, repeat blocks expanded.
+
+        The race-effort set between warm-up and main set is not part of it.
+        """
         out = []
-        for step in workout.steps:
+        for step in workout.steps[2 if act.race_reps else 1 : -1]:
             if step.type == "repeat" and step.steps:
                 out.extend(step.steps * (step.iterations or 1))
-            elif step.type not in {"warmup", "cooldown"}:
+            else:
                 out.append(step)
         return out
 
     @staticmethod
     def _expected_main_meters(act, target: float) -> int:  # type: ignore[no-untyped-def]
         """The main-block distance the unsplit shape would have prescribed."""
-        return act._main_meters(target)
+        return act._card_at(target)[1]
 
     @pytest.mark.parametrize(("key", "cap"), CAPPED)
     def test_no_main_set_rep_exceeds_the_cap(self, key: ActivityKey, cap: int) -> None:
         act = get_activity(key)
         for target in self._targets(act):
-            for step in self._main_set(act.build(target)):
+            for step in self._main_set(act, act.build(target)):
                 if step.type != "interval":
                     continue
                 meters = step.duration.value_meters
@@ -1802,8 +1845,12 @@ class TestSwimLinearRepCap:
         for target in self._targets(act):
             workout = act.build(target)
             expected_main = self._expected_main_meters(act, target)
+            race_reps = act._card_at(target)[0].race_reps
             assert workout_total_meters(workout.steps) == (
-                act.warmup_meters + expected_main + act.cooldown_meters
+                act.warmup_meters
+                + race_reps * act.race_rep_meters
+                + expected_main
+                + act.cooldown_meters
             ), f"{key.value} at {target} TSS lost distance in the rep split"
 
     @pytest.mark.parametrize(("key", "cap"), CAPPED)
@@ -1813,7 +1860,7 @@ class TestSwimLinearRepCap:
         splits = 0
         for target in self._targets(act):
             workout = act.build(target)
-            main_set = self._main_set(workout)
+            main_set = self._main_set(act, workout)
             if len(main_set) > 1:
                 splits += 1
                 assert [step.type for step in main_set] == ["interval", "rest"] * (
@@ -1827,6 +1874,106 @@ class TestSwimLinearRepCap:
                 _workout_minutes(workout.steps)
             )
         assert splits, f"{key.value} never splits its main set"
+
+
+class TestLongSwimWithRaceEffort:
+    """The Ironman's long swim with a race-effort set before the easy swimming."""
+
+    @staticmethod
+    def _card(meters: int, css: float = 120.0):
+        act = get_activity(ActivityKey.SWIM_LONG_RACE_PACE)
+        resolver = _make_resolver(css=css)
+        tss = act.tss_from_duration(act.minutes_for_meters(meters, resolver), resolver)
+        return act, tss, act.build(tss, resolver), resolver
+
+    @pytest.mark.parametrize("meters", [2600, 3400, 4200])
+    @pytest.mark.parametrize("css", [95.0, 120.0, 150.0])
+    def test_three_600s_at_race_effort_open_the_swim(
+        self, meters: int, css: float
+    ) -> None:
+        act, tss, workout, resolver = self._card(meters, css)
+        warmup, race, *easy, cooldown = workout.steps
+        assert warmup.duration.value_meters == 400.0
+        assert (race.type, race.iterations) == ("repeat", 3)
+        swim, rest = race.steps
+        assert (swim.type, swim.duration.value_meters) == ("interval", 600.0)
+        assert (rest.type, rest.duration.value_seconds) == ("rest", 15.0)
+        assert workout_total_meters(easy) == meters - 400 - 1800 - 300
+        assert cooldown.duration.value_meters == 300.0
+        # The listed steps are the length the plan books.
+        assert _workout_minutes(workout.steps) == pytest.approx(
+            act.duration_minutes_exact(tss, resolver)
+        )
+        assert race.duration.value_seconds == pytest.approx(
+            _workout_minutes([race]) * 60.0
+        )
+
+    @pytest.mark.parametrize("css", [95.0, 120.0, 165.0])
+    def test_a_short_booking_swims_fewer_race_reps(self, css: float) -> None:
+        """A week cut to 60 % cuts this swim too, race effort included."""
+        race_metres = {}
+        for meters in (1200, 1400, 1700, 2000, 2400, 2600):
+            act, tss, workout, resolver = self._card(meters, css)
+            assert workout_total_meters(workout.steps) == max(meters, 1400)
+            assert act.duration_minutes_exact(tss, resolver) == pytest.approx(
+                _workout_minutes(workout.steps)
+            )
+            # The booked load is the card's own, whichever way it is reached.
+            assert act.project_target_tss(
+                tss, lower_bound_tss=1.0, resolver=resolver
+            ) == pytest.approx(tss)
+            assert act.achieved_tss(tss, resolver) == pytest.approx(tss)
+            race_metres[meters] = 100 * round(
+                act.segments(tss, resolver)[1][0] * 60.0 * 0.95 / css
+            )
+        assert list(race_metres.values()) == [600, 600, 600, 1200, 1200, 1800]
+
+    def test_a_longer_booking_never_swims_less(self) -> None:
+        act = get_activity(ActivityKey.SWIM_LONG_RACE_PACE)
+        minutes = [
+            act.duration_minutes_exact(act.tss_from_duration(float(booked)))
+            for booked in range(20, 100)
+        ]
+        assert minutes == sorted(minutes)
+
+    @pytest.mark.parametrize("css", [70.0, 120.0, 240.0])
+    @pytest.mark.parametrize("meters", [1900, 2500])
+    def test_a_booking_just_short_of_another_rep_swims_it(
+        self, meters: int, css: float
+    ) -> None:
+        """600 m at race effort take less time than 600 m easy."""
+        _, _, workout, _ = self._card(meters, css)
+        assert workout_total_meters(workout.steps) == meters + 100
+
+    def test_race_effort_is_a_little_slower_than_css(self) -> None:
+        """0.95 of a 2:00 CSS is 2:02-2:10 per 100 m; the rest is the long swim's."""
+        _, _, workout, resolver = self._card(3400)
+        race = workout.steps[1].steps[0].target
+        assert (race.low_sec_per_100m, race.high_sec_per_100m) == (122.5, 130.1)
+        plain = get_activity(ActivityKey.SWIM_LONG).build(60.0, resolver)
+        easy = next(s for s in plain.steps if s.type != "warmup")
+        easy = easy.steps[0] if easy.steps else easy
+        assert workout.steps[2].target == easy.target
+
+    def test_the_load_counts_the_race_effort(self) -> None:
+        act, tss, _, resolver = self._card(3400)
+        segments = act.segments(tss, resolver)
+        assert [i for _, i in segments] == [0.75, 0.95, 0.82, 0.72]
+        assert segments[1][0] == pytest.approx(1800 * 120.0 / 0.95 / 100 / 60)
+        load = sum(
+            tss_from_duration_minutes(minutes, i, exponent=act.load_exponent)
+            for minutes, i in segments
+        )
+        assert act.achieved_tss(tss, resolver) == pytest.approx(load)
+
+    def test_a_long_swim_without_the_set_keeps_its_three_blocks(self) -> None:
+        assert len(get_activity(ActivityKey.SWIM_LONG).segments(60.0)) == 3
+
+    def test_only_an_ironman_plan_offers_it(self) -> None:
+        act = get_activity(ActivityKey.SWIM_LONG_RACE_PACE)
+        assert act.capability_profile.goal_suitability == (GoalType.IRONMAN,)
+        assert act.capability_profile.taper_ok
+        assert not act.capability_profile.recovery_ok
 
 
 class TestAchievedTssWithinDeclaredRange:
@@ -2296,6 +2443,7 @@ class TestSwimCssDurationInversion:
 LONG_EASY_HR_BAND_KEYS = (
     ActivityKey.RUN_LONG,
     ActivityKey.RUN_LONG_PROGRESSION,
+    ActivityKey.RUN_LONG_IM_PROGRESSION,
     ActivityKey.RUN_LONG_WITH_MP,
     ActivityKey.RUN_TRAIL_LONG,
     ActivityKey.RUN_TRAIL_B2B,
@@ -2429,6 +2577,42 @@ class TestPaceLeadWorkSteps:
             paces.append((step.target.low_min_per_km + step.target.high_min_per_km) / 2)
         assert paces[0] > paces[1]
 
+    def test_the_ironman_progression_ends_at_the_race_pace_of_its_brick(self) -> None:
+        """One race, one pace: the long run finishes where the brick runs."""
+        long_run = self._build(ActivityKey.RUN_LONG_IM_PROGRESSION, self._resolver())
+        brick = self._build(ActivityKey.RUN_BRICK_IM_TEMPO, self._resolver())
+        *_, finish = [s for s in long_run.steps if s.type == "interval"]
+        (race,) = [s for s in brick.steps if s.type == "interval"]
+        assert finish.target is not None
+        assert finish.target.type == "pace"
+        assert finish.target == race.target
+
+    @pytest.mark.parametrize(
+        ("key", "finish"),
+        [
+            (ActivityKey.RUN_LONG_PROGRESSION, 0.88),
+            (ActivityKey.RUN_LONG_IM_PROGRESSION, 0.82),
+        ],
+    )
+    def test_each_long_progression_keeps_its_own_finish(
+        self, key: ActivityKey, finish: float
+    ) -> None:
+        """The half distance and the marathons keep the faster last block."""
+        activity = get_activity(key)
+        segments = activity.segments(activity.tss_max)
+        assert [round(i, 2) for _, i in segments] == [
+            0.72,
+            0.72,
+            round((0.72 + finish) / 2, 2),
+            finish,
+            0.55,
+        ]
+        ironman = key == ActivityKey.RUN_LONG_IM_PROGRESSION
+        assert activity.capability_profile.supports_goal(GoalType.IRONMAN) == ironman
+        assert (
+            activity.capability_profile.supports_goal(GoalType.HALF_IRONMAN) != ironman
+        )
+
     @pytest.mark.parametrize(
         "key", [ActivityKey.RUN_BRICK_HIM_TEMPO, ActivityKey.RUN_BRICK_IM_TEMPO]
     )
@@ -2444,6 +2628,7 @@ class TestPaceLeadWorkSteps:
         "key",
         [
             ActivityKey.RUN_LONG_PROGRESSION,
+            ActivityKey.RUN_LONG_IM_PROGRESSION,
             ActivityKey.RUN_BRICK_HIM_TEMPO,
             ActivityKey.RUN_BRICK_IM_TEMPO,
         ],

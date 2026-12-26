@@ -495,6 +495,7 @@ _LONG_RUN_FUEL_KEYS: frozenset[ActivityKey] = frozenset(
     {
         ActivityKey.RUN_LONG,
         ActivityKey.RUN_LONG_PROGRESSION,
+        ActivityKey.RUN_LONG_IM_PROGRESSION,
         ActivityKey.RUN_LONG_WITH_MP,
         ActivityKey.RUN_BRICK_LONG,
         ActivityKey.RUN_TRAIL_LONG,

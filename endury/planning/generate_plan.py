@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import date, timedelta
@@ -32,9 +33,11 @@ from endury.intervals.workout_dsl import SportThresholds
 from endury.planner import PlanRequest, PlanResult, generate_plan
 from endury.planner.foundations.request import AthleteState, PlanningConstraints
 from endury.planner.foundations.types import (
+    ActivityKey,
     AmbitionLevel,
     GoalType,
     PhasePlan,
+    PhaseRequest,
     PhaseType,
     RaceGoal,
     SportType,
@@ -42,6 +45,7 @@ from endury.planner.foundations.types import (
     is_maintenance_goal,
 )
 from endury.planner.macro.macro_planner import QPInfeasibleError
+from endury.planner.phase.phase_planner import plan_phases
 from endury.planner.phase.phase_tables import GOAL_PROFILES, goal_sports
 from endury.planner.pipeline import default_recent_weekly_hours
 from endury.planner.sessions.menus import SessionSpec, get_session_menu
@@ -268,18 +272,19 @@ def _a_goal(goals: list[RaceGoal]) -> RaceGoal:
 
 def _parse_request(
     request: GenerateRequest, training_start_override: date | None, offered: bool
-) -> tuple[list[RaceGoal], date, AmbitionLevel] | GenerateError:
+) -> tuple[list[RaceGoal], date, date, AmbitionLevel] | GenerateError:
     """Read the request's goals, start and tier, refusing a malformed one.
 
     Args:
         request: The generate request.
-        training_start_override: Replanning start date (wins over the
+        training_start_override: The day a replan cuts at (wins over the
             request's ``training_start``).
         offered: Also refuse a plan its menu does not offer
             (:mod:`endury.planning.offered_plans`).
 
     Returns:
-        ``(goals, training_start, ambition)``, or the refusal.
+        ``(goals, training_start, first_day, ambition)``, or the refusal. A
+        replan cut mid-week starts on that week's Monday.
     """
 
     def _fail(message: str, code: str | None = None) -> GenerateError:
@@ -289,7 +294,7 @@ def _parse_request(
 
     try:
         goals = _parse_goals(request)
-        training_start = training_start_override or date.fromisoformat(
+        first_day = training_start_override or date.fromisoformat(
             request.training_start
         )
         ambition = AmbitionLevel(request.ambition_level)
@@ -301,7 +306,10 @@ def _parse_request(
     goal_type = _a_goal(goals).goal_type
     if offered and not is_offered(goal_type, ambition):
         return _fail(not_offered_message(goal_type, ambition), "plan_not_offered")
-    return goals, training_start, ambition
+    training_start = first_day
+    if training_start_override:
+        training_start -= timedelta(days=first_day.weekday())
+    return goals, training_start, first_day, ambition
 
 
 def _snapshot_athlete(
@@ -376,10 +384,11 @@ def _assemble_brief(
     prior_training_weeks: int,
     athlete_payload: dict[str, Any],
     effective_athlete: AthleteState,
-    a_goal: RaceGoal,
     short_join: bool,
+    weekly_hours_cap: float | None,
 ) -> tuple[str, str | None]:
     """Build the coach brief (with athlete-state context) and any warning."""
+    goal_type = result.phase_plan.a_goal.goal_type
     coach_brief = build_coach_brief(
         result.phase_plan,
         sessions,
@@ -388,25 +397,63 @@ def _assemble_brief(
         athlete_state=athlete_payload,
     )
     warning = collect_plan_warnings(
-        result, a_goal.goal_type, weekly_summary, ambition, effective_athlete
+        result, goal_type, weekly_summary, ambition, effective_athlete, weekly_hours_cap
     )
     if short_join:
         warning = prepend_short_join_warning(
-            warning, a_goal.goal_type, result.phase_plan, effective_athlete, ambition
+            warning, goal_type, result.phase_plan, effective_athlete, ambition
         )
     if warning:
         coach_brief = f"{coach_brief} {warning}"
     return coach_brief, warning
 
 
+def _easier_weeks(
+    goals: list[RaceGoal],
+    training_start: date,
+    ambition: AmbitionLevel,
+    prior_training_weeks: int,
+    horizon_join_weeks: int,
+) -> frozenset[date] | None:
+    """Return the Mondays of the trained weeks the plan itself made light.
+
+    ``None`` for a fresh plan, and for a request the pipeline is about to
+    refuse.
+    """
+    if not prior_training_weeks:
+        return None
+    try:
+        plan = plan_phases(
+            PhaseRequest(
+                goals=goals,
+                training_start=training_start,
+                ambition=ambition,
+                prior_training_weeks=prior_training_weeks,
+                horizon_join_weeks=horizon_join_weeks,
+            )
+        )
+    except ValueError:
+        return None
+    return frozenset(
+        training_start + timedelta(weeks=week.week)
+        for week in plan.prior_weeks
+        if week.mode is not WeekMode.LOAD
+    )
+
+
 def _resolve_athlete(
-    repos: PlannerRepos, goal_type: GoalType, *, enforce: bool
+    repos: PlannerRepos,
+    goal_type: GoalType,
+    easier_weeks: frozenset[date] | None,
+    *,
+    enforce: bool,
 ) -> ResolvedAthleteState | GenerateError:
     """Resolve the athlete state, refusing default-only sports when enforced.
 
     Args:
         repos: Repository container.
         goal_type: The A-goal the plan is built for.
+        easier_weeks: The light weeks behind a replan (:func:`_easier_weeks`).
         enforce: Refuse when a goal sport has neither activity history nor
             a stored self-assessment answer.
 
@@ -414,7 +461,7 @@ def _resolve_athlete(
         The resolved state, or the ``athlete_data_required`` wire error the
         wizard turns into its questionnaire.
     """
-    resolved = resolve_athlete_state(repos, goal_type)
+    resolved = resolve_athlete_state(repos, goal_type, easier_weeks=easier_weeks)
     missing = [
         sport for sport, source in resolved.sources.items() if source == "default"
     ]
@@ -430,15 +477,35 @@ def _resolve_athlete(
     return resolved
 
 
+def _sessions_before(repos: PlannerRepos, start: date) -> Counter[ActivityKey]:
+    """Count the active plan's sessions before ``start`` by activity type."""
+    active = repos.plan.get_active()
+    solve = json.loads(active.solve_result_json or "{}") if active else {}
+    return Counter(
+        ActivityKey(session["activity_key"])
+        for session in solve.get("sessions", [])
+        if session["date"] < start.isoformat()
+    )
+
+
 def _materialize(
     request: GenerateRequest,
     repos: PlannerRepos,
     result: PlanResult,
     training_start: date,
+    first_day: date,
 ) -> list[Any]:
     """Materialize sessions, trim the elapsed opening days, apply directives."""
     resolver = get_planner_load_context(repos)
-    sessions = drop_past(materialize_sessions(result, resolver), training_start)
+    # Trained weeks on the timeline are the active plan's own: a replan.
+    before = (
+        _sessions_before(repos, training_start)
+        if result.phase_plan.prior_weeks
+        else None
+    )
+    sessions = drop_past(
+        materialize_sessions(result, resolver, before, first_day), training_start
+    )
     return apply_directives(sessions, request.directives)
 
 
@@ -934,6 +1001,65 @@ def key_session_warning(
     )
 
 
+#: The weeks whose average tells whether a plan starts under the athlete's
+#: own training (three 3:1 blocks).
+_OPENING_WEEKS = 12
+
+
+def volume_above_plan_warning(
+    result: PlanResult,
+    goal_type: GoalType,
+    athlete: AthleteState,
+    weekly_hours_cap: float | None = None,
+) -> str | None:
+    """Tell an athlete who trains more than the plan's opening months ask for.
+
+    A plan's sessions come from its menu, so an athlete far above the tier's
+    volume gets a base under what they already do. The hours are the plan's
+    own, before days off are taken out: an absence is not a light plan.
+
+    Args:
+        result: The pipeline result (phase plan and placed sessions).
+        goal_type: The A-goal type; a maintenance block holds less by design.
+        athlete: The athlete state the plan was generated from.
+        weekly_hours_cap: The most the athlete asked to train, or ``None``.
+
+    Returns:
+        The warning, or ``None`` when the opening weeks come within a tenth
+        of the athlete's hours or read the same in whole hours, for a plan so
+        short that its taper falls inside them, and on a replan, where the
+        recent hours are the plan's own load weeks. A cap under the athlete's
+        hours takes their place: a plan near it is the size they asked for.
+    """
+    plan = result.phase_plan
+    if (
+        is_maintenance_goal(goal_type)
+        or plan.prior_weeks
+        or len(plan.weeks) < _OPENING_WEEKS + 4
+    ):
+        return None
+    recent_hours = sum(state.recent_weekly_hours for state in athlete.sports.values())
+    wanted_hours = min(recent_hours, weekly_hours_cap or recent_hours)
+    hours = (
+        sum(
+            session.target_hours
+            for session in result.sessions
+            if session.week < _OPENING_WEEKS and session.optional_reason is None
+        )
+        / _OPENING_WEEKS
+    )
+    if hours >= 0.9 * wanted_hours or round(hours) == round(recent_hours):
+        return None
+    runs_only = set(athlete.sports) == {SportType.RUNNING}
+    verb, noun = ("run", "running") if runs_only else ("train", "training")
+    return (
+        f"You {verb} about {recent_hours:.0f} hours a week, and the next three "
+        f"months of this plan average about {hours:.0f}. The plan is written for less "
+        f"{noun} than you do now, so expect the early weeks to feel easy, and "
+        "your fitness may drop below where it is now in those months."
+    )
+
+
 #: User-facing warning when the plan's PEAK LOAD week could not hold its
 #: race-rehearsal session at full length (session_generator R-SESS-023: a
 #: `race_sim` session fires only when it fits its share of the week), for a
@@ -987,10 +1113,10 @@ def rehearsal_skipped_warning(
 
     Returns:
         ``None`` when the goal's PEAK load menu authors no ``race_sim``
-        slot, the plan has no PEAK LOAD week to hold one, or a
-        race-rehearsal session did fire; otherwise the warning, worded for
-        a running-only rehearsal or, when the goal's rehearsal spans other
-        sports too, the sport-neutral variant.
+        slot, the plan has no PEAK LOAD week to hold one, a replan has that
+        week behind it, or a race-rehearsal session did fire; otherwise the
+        warning, worded for a running-only rehearsal or, when the goal's
+        rehearsal spans other sports too, the sport-neutral variant.
     """
     rehearsal_specs = [
         spec
@@ -999,11 +1125,10 @@ def rehearsal_skipped_warning(
     ]
     if not rehearsal_specs:
         return None
-    has_peak_load_week = any(
-        week.phase is PhaseType.PEAK and week.mode is WeekMode.LOAD
-        for week in result.phase_plan.weeks
-    )
-    if not has_peak_load_week:
+    # The rehearsal's week on the plan's own timeline: a replan after it has
+    # nothing left to report.
+    plan = result.phase_plan
+    if not any(w >= 0 for w in race_sim_weeks([*plan.prior_weeks, *plan.weeks])):
         return None
     rehearsal_slots = {spec.slot_name for spec in rehearsal_specs}
     if any(
@@ -1067,6 +1192,7 @@ def collect_plan_warnings(
     weekly_summary: list[WeeklySummaryPayload],
     ambition: AmbitionLevel,
     athlete: AthleteState,
+    weekly_hours_cap: float | None = None,
 ) -> str | None:
     """Merge planner and capacity warnings into one preview string.
 
@@ -1076,6 +1202,7 @@ def collect_plan_warnings(
         weekly_summary: Materialized per-week totals for the generated plan.
         ambition: The plan's ambition tier.
         athlete: The athlete state the plan was generated from.
+        weekly_hours_cap: The most the athlete asked to train, or ``None``.
 
     Returns:
         All applicable warnings joined into one string, or ``None``.
@@ -1087,19 +1214,22 @@ def collect_plan_warnings(
     # rehearsal_skipped_warning reports what the generator actually did;
     # it takes precedence over the hours-based race_rehearsal_warning so
     # the athlete never gets two warnings about the same missed rehearsal.
-    rehearsal = rehearsal_skipped_warning(
-        result, goal_type, ambition
-    ) or race_rehearsal_warning(goal_type, weekly_summary, plan_weeks)
-    warnings.extend(
-        capacity
-        for capacity in (
-            rehearsal,
-            key_session_warning(
-                goal_type, ambition, weekly_summary, plan_weeks, recent_run_hours
-            ),
+    rehearsal = rehearsal_skipped_warning(result, goal_type, ambition)
+    key_session = None
+    # The peak hours are read off the weeks to come, so a replan inside the
+    # peak, with a big week behind it, says nothing about the athlete.
+    if not any(
+        week.phase is PhaseType.PEAK and week.mode is WeekMode.LOAD
+        for week in result.phase_plan.prior_weeks
+    ):
+        rehearsal = rehearsal or race_rehearsal_warning(
+            goal_type, weekly_summary, plan_weeks
         )
-        if capacity
-    )
+        key_session = key_session_warning(
+            goal_type, ambition, weekly_summary, plan_weeks, recent_run_hours
+        )
+    volume = volume_above_plan_warning(result, goal_type, athlete, weekly_hours_cap)
+    warnings.extend(check for check in (rehearsal, key_session, volume) if check)
     return " ".join(warnings) if warnings else None
 
 
@@ -1121,8 +1251,8 @@ def run_generate(
         repos: Repository container.
         prior_training_weeks: Weeks already trained (replanning); a race
             closer than its goal's minimum horizon adds its own deficit.
-        training_start_override: Replanning start date (wins over the
-            request's ``training_start``).
+        training_start_override: The day a replan cuts at (wins over the
+            request's ``training_start``); its week is planned whole.
         enforce_athlete_data: Refuse to size a plan from the goal-type
             default profile (which assumes an already-high training
             volume) when a goal sport has neither history nor a stored
@@ -1140,7 +1270,7 @@ def run_generate(
     parsed = _parse_request(request, training_start_override, enforce_offered)
     if isinstance(parsed, GenerateError):
         return parsed
-    goals, training_start, ambition = parsed
+    goals, training_start, first_day, ambition = parsed
     a_goal = _a_goal(goals)
     joined = _join_weeks(request, goals, training_start, prior_training_weeks)
     if isinstance(joined, GenerateError):
@@ -1149,14 +1279,18 @@ def run_generate(
     horizon_start = training_start - timedelta(weeks=prior_training_weeks)
 
     _progress_step(progress, "Reading training history", 1)
-    resolved = _resolve_athlete(repos, a_goal.goal_type, enforce=enforce_athlete_data)
+    easier = _easier_weeks(
+        goals, training_start, ambition, prior_training_weeks, joined
+    )
+    resolved = _resolve_athlete(
+        repos, a_goal.goal_type, easier, enforce=enforce_athlete_data
+    )
     if isinstance(resolved, GenerateError):
         return resolved
     effective_athlete = resolved.athlete
     derived = any(source == "history" for source in resolved.sources.values())
 
     _progress_step(progress, "Planning phases and sessions", 2)
-    cap = request.weekly_hours_cap
     result = _generate_plan_result(
         goals,
         training_start,
@@ -1164,7 +1298,7 @@ def run_generate(
         effective_athlete,
         prior_training_weeks,
         joined,
-        cap,
+        request.weekly_hours_cap,
     )
     if isinstance(result, GenerateError):
         return result
@@ -1173,7 +1307,7 @@ def run_generate(
         return verdict
 
     _progress_step(progress, "Building workouts", 3)
-    sessions = _materialize(request, repos, result, training_start)
+    sessions = _materialize(request, repos, result, training_start, first_day)
 
     _progress_step(progress, "Computing projections", 4)
     phase_calendar = [week.phase.value for week in result.phase_plan.weeks]
@@ -1188,8 +1322,8 @@ def run_generate(
         prior_training_weeks + joined,
         athlete_payload,
         effective_athlete,
-        a_goal,
         short_join,
+        request.weekly_hours_cap,
     )
     projections = build_projections(
         sessions=booked,

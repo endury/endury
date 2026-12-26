@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import fields
 from datetime import date, timedelta
 
 import pytest
 
 from endury.planner.activity import ensure_registry_loaded, get_activity
-from endury.planner.activity.materialize import assignment_target_tss
+from endury.planner.activity.materialize import (
+    assignment_target_tss,
+    workout_total_meters,
+)
 from endury.planner.activity.sets import SET_SCHEMES, set_occurrences, with_set
 from endury.planner.activity.shapes.land import IntervalPiecewiseActivity
 from endury.planner.foundations.types import ActivityAssignment, ActivityKey
+from endury.training.workout import StructuredWorkout
 
 ensure_registry_loaded()
 
@@ -81,6 +86,141 @@ def test_occurrences_count_each_type_in_date_order() -> None:
         at(15, "d", ActivityKey.SWIM_CSS),
     ]
     assert set_occurrences(plan) == {"a": 0, "b": 0, "c": 1, "d": 2}
+
+
+def test_a_replan_goes_on_with_the_next_set() -> None:
+    """The sessions behind a replan count, so the rotation does not restart."""
+    plan = [
+        ActivityAssignment("a", date(2026, 3, 2), ActivityKey.SWIM_CSS, 1.0),
+        ActivityAssignment("b", date(2026, 3, 3), ActivityKey.BIKE_THRESHOLD, 1.0),
+        ActivityAssignment("c", date(2026, 3, 9), ActivityKey.SWIM_CSS, 1.0),
+    ]
+    before = {ActivityKey.SWIM_CSS: 4, ActivityKey.RUN_TEMPO: 2}
+    assert set_occurrences(plan, before) == {"a": 4, "b": 0, "c": 5}
+    assert before == {ActivityKey.SWIM_CSS: 4, ActivityKey.RUN_TEMPO: 2}
+
+
+@pytest.mark.parametrize("minutes", [240, 255])
+def test_the_sweet_spot_long_ride_never_loses_work_along_the_rotation(
+    minutes: int,
+) -> None:
+    """At the Ironman's booking each ride holds at least the last one's work.
+
+    A build holds up to eight of these rides, more than the card has sets.
+    """
+    first = get_activity(ActivityKey.BIKE_LONG_SWEET_SPOT)
+    work = []
+    for number in range(len(SET_SCHEMES[ActivityKey.BIKE_LONG_SWEET_SPOT]) + 4):
+        ride = with_set(first, number)
+        tss = assignment_target_tss(ride, minutes / 60.0, None)
+        hardest = max(intensity for _, intensity in ride.segments(tss))
+        work.append(sum(length for length, i in ride.segments(tss) if i == hardest))
+    assert work == sorted(work), [round(m) for m in work]
+
+
+def test_the_sweet_spot_long_ride_stays_on_its_last_set() -> None:
+    """Its sets are a ladder: after the last one the ride does not start over."""
+    ride = get_activity(ActivityKey.BIKE_LONG_SWEET_SPOT)
+    last = len(SET_SCHEMES[ActivityKey.BIKE_LONG_SWEET_SPOT])
+    assert with_set(ride, last) != ride
+    for number in (last + 1, last + 3):
+        assert with_set(ride, number) == with_set(ride, last)
+
+
+def test_the_sweet_spot_long_ride_never_loses_work_in_a_maintenance_block() -> None:
+    """Its rides are shorter and still growing: 112 min, 124 min, then 150 min.
+
+    The case that found it (2026-12-25): two reps of the second set held
+    25 min of sweet spot after the first ride's 31.
+    """
+    first = get_activity(ActivityKey.BIKE_LONG_SWEET_SPOT)
+    work = []
+    for number, minutes in enumerate((112, 124, 150, 150, 150, 150)):
+        ride = with_set(first, number)
+        tss = assignment_target_tss(ride, minutes / 60.0, None)
+        hardest = max(intensity for _, intensity in ride.segments(tss))
+        work.append(sum(length for length, i in ride.segments(tss) if i == hardest))
+    assert work == sorted(work), [round(m) for m in work]
+
+
+@pytest.mark.parametrize("minutes", [92, 96, 100, 104])
+def test_the_sweet_spot_long_rides_second_set_fits_a_short_ride(minutes: int) -> None:
+    """The second set's three reps still make a card as long as the ride.
+
+    The case that found it (2026-12-25): with reps of 9.7 min at least, a
+    ride booked at 92 min got a 102.5 min card.
+    """
+    ride = with_set(get_activity(ActivityKey.BIKE_LONG_SWEET_SPOT), 1)
+    tss = assignment_target_tss(ride, minutes / 60.0, None)
+    length = sum(length for length, _ in ride.segments(tss))
+    assert length == pytest.approx(minutes, abs=0.5)
+
+
+def test_the_ironman_long_runs_finish_changes_every_time() -> None:
+    """Three steps up to race pace first, then two, then four."""
+    run = get_activity(ActivityKey.RUN_LONG_IM_PROGRESSION)
+    steps = [
+        len(with_set(run, n).segments((run.tss_min + run.tss_max) / 2))
+        for n in range(4)
+    ]
+    assert steps[0] == steps[3]
+    assert len(set(steps[:3])) == 3
+
+
+def _drill_card(number: int) -> StructuredWorkout:
+    drill = with_set(get_activity(ActivityKey.SWIM_DRILL), number)
+    return drill.build(assignment_target_tss(drill, 47.0 / 60.0, None))
+
+
+def test_the_drill_swim_has_four_cards_of_one_length() -> None:
+    """The four drills together first, then one focus a session."""
+    cards = [_drill_card(number) for number in range(4)]
+    assert len({card.to_json() for card in cards}) == 4
+    assert len({workout_total_meters(card.steps) for card in cards}) == 1
+
+
+@pytest.mark.parametrize("number", range(4))
+def test_every_drill_card_explains_its_drill(number: int) -> None:
+    """R-DU-005, and the lead clause without a digit is the watch's label."""
+    drill_set = next(s for s in _drill_card(number).steps if s.type == "repeat")
+    assert drill_set.steps is not None
+    cue = drill_set.steps[0].description
+    assert cue is not None
+    assert "freestyle" in cue.lower()
+    assert "Focus on the cue, not pace." in cue
+    label = re.split("[:—]", cue)[0]
+    assert "drill" in label
+    assert not any(char.isdigit() for char in label)
+
+
+@pytest.mark.parametrize(
+    ("key", "number"),
+    [
+        (key, number)
+        for key in (
+            ActivityKey.RUN_TEMPO,
+            ActivityKey.RUN_THRESHOLD,
+            ActivityKey.RUN_PROGRESSION,
+        )
+        for number in range(len(SET_SCHEMES[key]) + 1)
+    ],
+)
+def test_a_pace_led_runs_easy_parts_are_a_jog(key: ActivityKey, number: int) -> None:
+    """Shown as a pace, anything under the recovery run's intensity is a walk."""
+    jog = get_activity(ActivityKey.RUN_RECOVERY).intensity_factor
+    run = with_set(get_activity(key), number)
+    slowest = min(i for _, i in run.segments((run.tss_min + run.tss_max) / 2.0))
+    assert slowest >= jog
+
+
+def test_the_aerobic_tempo_run_cools_down_alike_in_every_set() -> None:
+    """Heart rate leads it, so the pace shown beside must not change by the set."""
+    first = get_activity(ActivityKey.RUN_AEROBIC_TEMPO)
+    cooldowns = {
+        with_set(first, number).if_cooldown
+        for number in range(len(SET_SCHEMES[ActivityKey.RUN_AEROBIC_TEMPO]) + 1)
+    }
+    assert cooldowns == {first.if_cooldown}
 
 
 @pytest.mark.parametrize(("key", "number"), _SETS)

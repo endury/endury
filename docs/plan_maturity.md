@@ -79,7 +79,7 @@ its tier needs a fresh review before it goes on offer.
 - 2026-10-22 trail_20k basic [menu 6ef8bedd750c]: four runs with a Tuesday climb session, a Friday rhythm run and a Sunday trail long run.
 - 2026-10-08 trail_maintenance basic [menu b8e1e0fdc382]: the 20K week on an eight-week cycle, with a test every eight weeks.
 - 2026-10-22 half_ironman moderate [menu 944202ec4740]: Monday off, bike quality Tuesday, run quality Wednesday, long ride Saturday, long run Sunday.
-- 2026-11-08 ironman moderate [menu df0b928194bc]: the half-distance week at full-distance sizes, with two big weekends in every peak.
+- 2026-12-24 ironman moderate [menu a0d7f4254f8c]: the half-distance week at full-distance sizes, two big weekends in every peak, race-effort long swims from the build and a load week into the taper.
 - 2026-11-03 triathlon_maintenance moderate [menu 280bd6f9faaf]: the half-distance week at one session a day, 8.5 hours, tests in weeks 5 and 13.
 - 2026-10-01 ironman competitive: one easy day, hard days spread by sport, a Sunday long run capped at 2:30.
 - 2026-10-03 ironman basic: the moderate shape with a gentler step into build.

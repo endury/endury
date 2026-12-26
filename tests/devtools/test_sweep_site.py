@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from devtools.planner.report_sweep import sweep_site
+from devtools.planner.report_sweep.report_cli import _family_code
 from devtools.planner.report_sweep.sweep_site import (
     HORIZONS,
     Athlete,
@@ -18,6 +19,7 @@ from devtools.planner.report_sweep.sweep_site import (
     plan_data,
 )
 from endury.planner.activity.materialize import activity_display_name
+from endury.planner.activity.registry import ensure_registry_loaded, get_activity
 from endury.planner.foundations.types import (
     ActivityFamily,
     ActivityKey,
@@ -141,3 +143,19 @@ def test_a_recurring_session_shows_the_set_the_athlete_gets():
     }
     reps = {re.search(r" → (\d+)x \(", card).group(1) for card in cards}
     assert len(reps) > 1
+
+
+def test_the_report_calendar_tells_an_ironman_race_effort_long_session_apart():
+    ensure_registry_loaded()
+    codes = {
+        key: _family_code(get_activity(key))
+        for key in (
+            ActivityKey.RUN_LONG,
+            ActivityKey.RUN_LONG_IM_PROGRESSION,
+            ActivityKey.BIKE_LONG,
+            ActivityKey.BIKE_LONG_IM_RACE_PACE,
+            ActivityKey.SWIM_LONG,
+            ActivityKey.SWIM_LONG_RACE_PACE,
+        )
+    }
+    assert list(codes.values()) == ["LG", "LG pg", "LG", "LG rp", "LG", "LG rp"]

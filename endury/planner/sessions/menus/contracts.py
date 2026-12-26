@@ -65,6 +65,7 @@ _SPORT_BY_KEY: Mapping[ActivityKey, SportType] = {
     ActivityKey.RUN_10K_RACE_PACE: SportType.RUNNING,
     ActivityKey.RUN_SPEED: SportType.RUNNING,
     ActivityKey.RUN_LONG_PROGRESSION: SportType.RUNNING,
+    ActivityKey.RUN_LONG_IM_PROGRESSION: SportType.RUNNING,
     ActivityKey.RUN_AEROBIC_TEMPO: SportType.RUNNING,
     ActivityKey.RUN_BRICK_SHORT: SportType.RUNNING,
     ActivityKey.RUN_BRICK_LONG: SportType.RUNNING,
@@ -99,6 +100,7 @@ _SPORT_BY_KEY: Mapping[ActivityKey, SportType] = {
     # Swimming
     ActivityKey.SWIM_ENDURANCE: SportType.SWIMMING,
     ActivityKey.SWIM_LONG: SportType.SWIMMING,
+    ActivityKey.SWIM_LONG_RACE_PACE: SportType.SWIMMING,
     ActivityKey.SWIM_RECOVERY: SportType.SWIMMING,
     ActivityKey.SWIM_CSS: SportType.SWIMMING,
     ActivityKey.SWIM_CSS_SHORT: SportType.SWIMMING,

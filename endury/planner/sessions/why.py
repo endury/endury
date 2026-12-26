@@ -10,14 +10,13 @@ Three paragraphs, in order, after the note of an optional session
 
 1. the authored ``Rationale.athlete_why`` of the menu slot/variant that
    produced the session (family fallback when unauthored);
-2. the session's position in its progression block, when the block has
-   more than one session;
+2. the session's position among its kind in the phase, when the phase
+   holds more than one (after a replan: among those left);
 3. the phase context of the owning week.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from datetime import date, timedelta
 
 from endury.planner.activity.registry import ensure_registry_loaded, get_activity
@@ -27,7 +26,6 @@ from endury.planner.foundations.types import (
     PhaseType,
     PlacedSession,
     SessionOrigin,
-    SportType,
     WeekMode,
     WeekSpec,
 )
@@ -74,22 +72,16 @@ EASED_AFTER_RACE_WHY = (
 #: ``session_generator._RECOVERY_MODES``).
 _RECOVERY_MODES = frozenset({WeekMode.RECOVERY, WeekMode.RACE_RECOVERY})
 
-#: Minimum first→last spread before a progression paragraph claims the
-#: block is building: minutes for time-based sports, metres for swimming.
-_VARY_MINUTES = 5.0
-_VARY_METERS = 200.0
-
 
 def compose_why_details(
-    result: PlanResult,
-    materialized: Mapping[str, tuple[float, float]],
+    result: PlanResult, first_day: date = date.min
 ) -> dict[str, list[str]]:
     """Compose the "why this session" paragraphs for every assigned session.
 
     Args:
         result: Pipeline output (phase plan, sized sessions, assignments).
-        materialized: ``slot_id -> (duration_minutes, total_meters)`` from
-            the workouts already built for those sessions.
+        first_day: The day a mid-week replan resumes on; the sessions before
+            it leave the plan, so no position counts them.
 
     Returns:
         ``slot_id -> paragraphs`` (plain text, at most four entries).
@@ -97,6 +89,7 @@ def compose_why_details(
     ensure_registry_loaded()
     by_slot = {session.slot_id: session for session in result.sessions}
     weeks = result.phase_plan.weeks
+    trained = len(result.phase_plan.prior_weeks)
     assignments = sorted(result.assignments, key=lambda a: (a.date, a.slot_id))
     if not assignments:
         return {}
@@ -118,8 +111,18 @@ def compose_why_details(
         )
 
     positions = _progression_positions(
-        [(a.slot_id, by_slot[a.slot_id], matched[a.slot_id]) for a in assignments],
-        materialized,
+        [
+            (a.slot_id, by_slot[a.slot_id], matched[a.slot_id])
+            for a in assignments
+            if a.date >= first_day
+        ],
+        weeks,
+        {_stretch(week_spec) for week_spec in result.phase_plan.prior_weeks}
+        | {
+            _stretch(weeks[by_slot[a.slot_id].week])
+            for a in assignments
+            if a.date < first_day
+        },
     )
 
     details: dict[str, list[str]] = {}
@@ -131,7 +134,15 @@ def compose_why_details(
         position = positions.get(assignment.slot_id)
         if position is not None:
             paragraphs.append(position)
-        paragraphs.append(_phase_paragraph(weeks, placed.week, week_zero_monday))
+        paragraphs.append(
+            _phase_paragraph(
+                weeks,
+                placed.week,
+                week_zero_monday,
+                test=placed.origin is SessionOrigin.TEST,
+                trained=trained,
+            )
+        )
         details[assignment.slot_id] = paragraphs
     return details
 
@@ -162,10 +173,11 @@ def _authored_why(
     """Look up the menu variant that produced a session and its authored why.
 
     Variant rationale wins over slot rationale, taking the first non-empty
-    ``athlete_why`` of the two. Fitness tests and non-menu sessions carry
-    no slot provenance and resolve to ``(None, "")``; a slot whose variants
-    do not list the emitted key was eased after a tune-up race and resolves
-    to ``(None, EASED_AFTER_RACE_WHY)``.
+    ``athlete_why`` of the two. Non-menu sessions (injected fitness tests)
+    carry no slot provenance and resolve to ``(None, "")``; so does a test in
+    another session's slot, whose why describes the session it replaces. Any
+    other slot whose variants do not list the emitted key was eased after a
+    tune-up race and resolves to ``(None, EASED_AFTER_RACE_WHY)``.
 
     Args:
         placed: The placed session (slot provenance, origin).
@@ -176,11 +188,7 @@ def _authored_why(
         ``(variant, athlete_why)`` — either may be ``None``/empty.
     """
     blueprint = BLUEPRINTS.get(week_spec.effective_goal)
-    if (
-        blueprint is None
-        or placed.slot_name is None
-        or placed.origin is SessionOrigin.TEST
-    ):
+    if blueprint is None or placed.slot_name is None:
         return None, ""
     menu = blueprint.phases.get((week_spec.phase, _mode_key(blueprint, week_spec)))
     if menu is None:
@@ -196,6 +204,10 @@ def _authored_why(
         ),
         None,
     )
+    if placed.origin is SessionOrigin.TEST and (
+        variant is None or variant.activity_key is not activity_key
+    ):
+        return None, ""
     if variant is None:
         return None, EASED_AFTER_RACE_WHY
     candidates = [variant.rationale, slot.rationale]
@@ -204,71 +216,59 @@ def _authored_why(
 
 
 # ---------------------------------------------------------------------------
-# Paragraph 2 — position within the progression block
+# Paragraph 2 — position within the phase
 # ---------------------------------------------------------------------------
+
+
+def _stretch(week_spec: WeekSpec) -> tuple:
+    """Return the key of the weeks that count together with this one.
+
+    A phase's recovery weeks count apart from its load weeks, whose ramp they
+    are no step of, and a tune-up race's week apart from the A race's taper.
+    """
+    return (
+        week_spec.phase,
+        week_spec.mode in _RECOVERY_MODES,
+        week_spec.owning_goal,
+    )
 
 
 def _progression_positions(
     entries: list[tuple[str, PlacedSession, Variant | None]],
-    materialized: Mapping[str, tuple[float, float]],
+    weeks: list[WeekSpec],
+    resumed: set[tuple],
 ) -> dict[str, str]:
-    """Build the per-slot progression sentence for every multi-session block.
+    """Build the position sentence for every session that recurs in its phase.
 
     Args:
         entries: ``(slot_id, placed, variant)`` in calendar order.
-        materialized: ``slot_id -> (duration_minutes, total_meters)``.
+        weeks: The plan's week skeleton.
+        resumed: The stretches the replan found under way; each holds only
+            what is left of it.
 
     Returns:
-        ``slot_id -> sentence`` for slots whose block has two or more
-        sessions; blocks of one are omitted.
+        ``slot_id -> sentence`` for slots whose group has two or more
+        sessions; groups of one are omitted.
     """
-    groups: dict[tuple, list[tuple[str, PlacedSession]]] = {}
+    groups: dict[tuple, list[str]] = {}
     for slot_id, placed, variant in entries:
         if variant is not None and variant.progression is not None:
-            key: tuple = (placed.sport, variant.progression.name)
+            kind: tuple = (variant.progression.name,)
         else:
-            key = (placed.sport, placed.slot_name, placed.activity_key)
-        groups.setdefault(key, []).append((slot_id, placed))
+            kind = (placed.slot_name, placed.activity_key)
+        stretch = _stretch(weeks[placed.week])
+        groups.setdefault((stretch, placed.sport, kind), []).append(slot_id)
 
     sentences: dict[str, str] = {}
-    for members in groups.values():
+    for (stretch, _sport, _kind), members in groups.items():
         if len(members) < 2:
             continue
-        ordered = sorted(members, key=lambda m: m[1].week)
-        total = len(ordered)
-        swim = ordered[0][1].sport is SportType.SWIMMING
-        clause = _building_clause(
-            materialized.get(ordered[0][0], (0.0, 0.0)),
-            materialized.get(ordered[-1][0], (0.0, 0.0)),
-            swim=swim,
-        )
-        for index, (slot_id, _placed) in enumerate(ordered, start=1):
-            sentences[slot_id] = f"Session {index} of {total} in this block{clause}."
+        left = " left" if stretch in resumed else ""
+        for index, slot_id in enumerate(members, start=1):
+            sentences[slot_id] = (
+                f"Session {index} of {len(members)} of this kind{left} in this phase."
+            )
     return sentences
-
-
-def _building_clause(
-    first: tuple[float, float],
-    last: tuple[float, float],
-    *,
-    swim: bool,
-) -> str:
-    """Return the " — building X → Y across it" clause, or "" when flat.
-
-    Args:
-        first: ``(minutes, meters)`` of the block's first session.
-        last: ``(minutes, meters)`` of the block's last session.
-        swim: Whether the block is a swim block (metres, not minutes).
-
-    Returns:
-        The clause, or an empty string when the trajectory barely moves.
-    """
-    start, end = (first[1], last[1]) if swim else (first[0], last[0])
-    threshold = _VARY_METERS if swim else _VARY_MINUTES
-    if abs(end - start) < threshold:
-        return ""
-    unit = "m" if swim else "min"
-    return f" — building {round(start)} → {round(end)} {unit} across it"
 
 
 # ---------------------------------------------------------------------------
@@ -280,6 +280,9 @@ def _phase_paragraph(
     weeks: list[WeekSpec],
     week_index: int,
     week_zero_monday: date,
+    *,
+    test: bool,
+    trained: int,
 ) -> str:
     """Return the fixed phase sentence for the week a session sits in.
 
@@ -287,12 +290,15 @@ def _phase_paragraph(
         weeks: The plan's week skeleton.
         week_index: 0-indexed week of the session.
         week_zero_monday: Calendar Monday of plan week 0.
+        test: Whether the session is a fitness test, the one hard effort a
+            recovery week asks for.
+        trained: Weeks of the plan behind a replan, counted before week 0.
 
     Returns:
         One sentence (two for a load week that has a recovery week ahead).
     """
     week_spec = weeks[week_index]
-    number = f"{week_index + 1} of {len(weeks)}"
+    number = f"{trained + week_index + 1} of {trained + len(weeks)}"
     if week_spec.phase is PhaseType.MAINTAIN:
         return f"Maintenance week {number} — holding the fitness you have."
     if week_spec.mode is WeekMode.RACE:
@@ -311,6 +317,11 @@ def _phase_paragraph(
             "the fitness is already banked."
         )
     if week_spec.mode is WeekMode.RECOVERY:
+        if test:
+            return (
+                f"Recovery week {number} — tests get your full effort, "
+                "everything else stays easy."
+            )
         return (
             f"Recovery week {number} — absorb the last block; hold back even "
             "if the legs feel good."
@@ -323,10 +334,11 @@ def _phase_paragraph(
         ),
         None,
     )
+    phase = week_spec.phase.value.capitalize()
     if next_recovery is None:
-        return f"Build week {number}."
+        return f"{phase} week {number}."
     starts = week_zero_monday + timedelta(days=7 * next_recovery)
-    return f"Build week {number}. Next recovery week starts {starts:%b} {starts.day}."
+    return f"{phase} week {number}. Next recovery week starts {starts:%b} {starts.day}."
 
 
 __all__ = ["FAMILY_WHY", "compose_why_details"]

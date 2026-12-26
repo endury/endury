@@ -54,7 +54,7 @@ def serialize_macro_plan(
         {
             "week_index": w.week,
             "phase": w.phase.value,
-            "is_recovery": w.mode.value == "recovery",
+            "is_recovery": w.mode.value in ("recovery", "race_recovery"),
             "tss_target": round(tss_by_week.get(w.week, 0.0), 1),
             "hours_target": round(minutes_by_week.get(w.week, 0.0) / 60.0, 2),
             "sport_split": {s.value: share for s, share in w.sport_split.items()},

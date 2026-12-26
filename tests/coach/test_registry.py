@@ -149,6 +149,12 @@ def test_build_workout_relay_rules_ride_on_its_result():
     assert "say the session builds to that length" in contract
 
 
+def test_a_first_week_back_left_as_planned_is_relayed_as_such():
+    by_name = {tool.name: tool for tool in _all_tools()}
+    contract = " ".join(by_name["pause_training"].reply_contract)
+    assert "week stays as planned: relay ``first_week.message`` instead" in contract
+
+
 # Tools offered by plan state
 
 

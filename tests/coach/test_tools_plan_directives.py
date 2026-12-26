@@ -15,6 +15,8 @@ from datetime import date
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from endury.coach.tools import plan_directive_tools as mod
 from endury.coach.tools.plan_directive_tools import make_plan_directive_tools
 from endury.planning.no_plan import NO_ACTIVE_PLAN_MESSAGE
@@ -81,6 +83,7 @@ def _tool(
     monkeypatch.setattr(
         mod, "trim_first_week", MagicMock(return_value=trim or _TRIMMED)
     )
+    monkeypatch.setattr(mod, "eases_second_week", lambda *_args: False)
     replan_spy = MagicMock(
         return_value=replan_result
         or {
@@ -355,11 +358,16 @@ class TestFirstWeekBack:
         tool, _repos, _solve, _spy = _tool(monkeypatch)
         trim = MagicMock(return_value=_TRIMMED)
         monkeypatch.setattr(mod, "trim_first_week", trim)
+        # Still out when that date came: the break behind it can be a long one.
+        second = MagicMock(return_value=_TRIMMED)
+        monkeypatch.setattr(mod, "eases_second_week", MagicMock(return_value=True))
+        monkeypatch.setattr(mod, "trim_second_week", second)
         with patch("endury.common.clock.today", return_value=_TODAY):
             result = json.loads(
                 tool.invoke({"resume_date": "2020-01-01", "confirm": True})
             )
         trim.assert_not_called()
+        second.assert_not_called()
         assert result["first_week"] is None
 
     def test_a_refused_trim_is_relayed_and_the_replan_stands(self, monkeypatch):
@@ -371,6 +379,26 @@ class TestFirstWeekBack:
             )
         assert result["status"] == "ok"
         assert any("full plan volume" in caveat for caveat in result["caveats"])
+
+    @pytest.mark.parametrize(("eased", "asked"), [(True, 1), (False, 0)])
+    def test_a_long_absence_eases_the_second_week_back_too(
+        self, monkeypatch, eased: bool, asked: int
+    ) -> None:
+        """The same return pause_training builds, in the preview and applied."""
+        tool, _repos, _solve, _spy = _tool(monkeypatch)
+        easing = MagicMock(return_value=eased)
+        second = MagicMock(return_value={**_TRIMMED, "message": "Second week."})
+        monkeypatch.setattr(mod, "eases_second_week", easing)
+        monkeypatch.setattr(mod, "trim_second_week", second)
+        call = {"resume_date": "2026-06-19"}
+        with patch("endury.common.clock.today", return_value=_TODAY):
+            preview = json.loads(tool.invoke(call))
+            applied = json.loads(tool.invoke({**call, "confirm": True}))
+        assert any("20%" in c for c in preview["caveats"]) is eased
+        assert ("Second week." in applied["caveats"]) is eased
+        assert second.call_count == asked
+        # Out from next Monday, when a directive starts to count.
+        assert easing.call_args.args[1:] == (date(2026, 6, 19), _CUTOFF)
 
     def test_a_failed_trim_push_is_relayed(self, monkeypatch):
         partial = {
@@ -388,7 +416,8 @@ class TestFirstWeekBack:
         tool, _repos, _solve, _spy = _tool(monkeypatch)
         with patch("endury.common.clock.today", return_value=_TODAY):
             result = json.loads(tool.invoke({"resume_date": "2026-06-05"}))
-        assert any("2026-06-05 come back" in caveat for caveat in result["caveats"])
+        (trim,) = [c for c in result["caveats"] if "2026-06-05 come back" in c]
+        assert trim.endswith("A recovery week stays as planned.")
 
     def test_the_preview_says_a_past_resume_date_changes_nothing(self, monkeypatch):
         tool, _repos, _solve, _spy = _tool(monkeypatch)

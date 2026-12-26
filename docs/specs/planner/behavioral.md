@@ -27,7 +27,7 @@ read the site, note what looks wrong or under-specified, add a requirement.
 - `[x]` **R-DU-005**: Swimming drill sessions must have a nice explanation for the drills
 - `[x]` **R-DU-006**: Swimming may use/allow different swimming styles, when appropriate
 - `[x]` **R-DU-007**: The CSS swim test (`swim_css_test`) must be distance-based — warm-up, build strides, the 400 m and 200 m time trials, and cool-down all render with distance durations (e.g. `400 m`, `4 × 50 m`, `200 m`), not minutes/seconds — so pool swimmers can execute against a lap count, not a clock
-- `[x]` **R-DU-008**: A continuous-distance swim must hand its main set over as reps, not as one unbroken block. Every `SwimLinearDistanceActivity` declares a `max_rep_meters` cap: 400 m for `swim_endurance`, `swim_pull` and `swim_recovery`, 200 m for `swim_kick`, 1,000 m for `swim_long` — the half-IM / IM long swim is the only session that earns 800–1,000 m reps, and no session ever prescribes a 1,600 m rep. The reps are all the same whole-hundred length give or take 100 m and sum to the block exactly, so splitting moves no distance and no load. Each rep of a split set is followed by a 15 s wall rest, a `rest` step the watch counts, as the interval swims rest after every rep: the card's duration, the hours it is sized from, and the hours a menu's metres book include it; its load is nil and it is no time in a zone (R-ACT-016) (`activity/shapes/aquatic.py:SwimLinearDistanceActivity._main_steps`, `max_rep_meters`, `SWIM_SPLIT_REST_SECONDS`)
+- `[x]` **R-DU-008**: A continuous-distance swim must hand its main set over as reps, not as one unbroken block. Every `SwimLinearDistanceActivity` declares a `max_rep_meters` cap: 400 m for `swim_endurance`, `swim_pull` and `swim_recovery`, 200 m for `swim_kick`, 1,000 m for `swim_long` and `swim_long_race_pace` — the half-IM / IM long swim is the only session that earns 800–1,000 m reps, and no session ever prescribes a 1,600 m rep. The reps are all the same whole-hundred length give or take 100 m and sum to the block exactly, so splitting moves no distance and no load. Each rep of a split set is followed by a 15 s wall rest, a `rest` step the watch counts, as the interval swims rest after every rep: the card's duration, the hours it is sized from, and the hours a menu's metres book include it; its load is nil and it is no time in a zone (R-ACT-016). `swim_long_race_pace` (Ironman only) swims a race-effort set of 3 × 600 m at 95 % of CSS speed, 15 s wall rest after each rep, between its 400 m warm-up and its easy main set; the booking moves the easy set, so the card holds the whole set from 2,600 m up; a shorter one (a week cut after a break, a slow swimmer early in the build) drops race reps, down to one at 1,400 m (`race_reps`, `race_rep_meters`, `if_race`, `_fit`) (`activity/shapes/aquatic.py:SwimLinearDistanceActivity._main_steps`, `max_rep_meters`, `SWIM_SPLIT_REST_SECONDS`)
 
 ---
 
@@ -113,7 +113,10 @@ read the site, note what looks wrong or under-specified, add a requirement.
   brick to a single PEAK week. *All IM tiers: the three BUILD `run_brick_short`
   slots carry `progression: im_build_brick_run` (band top 35 min), raising the
   longest BUILD brick from a flat ~25 min to 35 min (the sub-75-min running
-  progressive floor holds it phase-constant at the band top). Scored by
+  progressive floor holds it phase-constant at the band top; since 2026-12-24
+  MODERATE's late-BASE brick, 13-21 min, is on the same progression, so its BUILD
+  brick opens one step above it at 28 min and holds 35 from the second load
+  week). Scored by
   `build_brick_run_duration` (longest BUILD brick vs the 33–42 min band) → 0 on
   moderate/competitive/recovery and the 20/24/28/32 wk COMPETITIVE sweep. The
   added late-BUILD volume raised the global-max LOAD week, so the COMPETITIVE
@@ -158,8 +161,15 @@ read the site, note what looks wrong or under-specified, add a requirement.
   (`assignment_target_tss`: dossier, calendar pills, scorecard), (c) a single
   CSS for budgeting and rendering (synthetic resolver 102→120 = the generator
   default), and (d) linear-swim TSS windows widened to span the authored menu
-  extremes. Longest rendered swim now 3,900–4,100 (BASIC) / 4,300 (MOD) /
-  4,500 m (COMP) at every horizon 20–32 wk. Scored by `long_swim_peak`
+  extremes. Longest rendered swim now 4,000 (BASIC) / 3,800–4,200 (MOD) /
+  4,500 m (COMP). MODERATE's race-distance swim is `swim_long_race_pace`
+  (R-DU-008) in its own slot. Its BUILD long swim opens easy
+  (`mod_build_fri_swim_opener`), then rotates race effort with a plain long swim
+  by phase week, so race effort falls on the third, fifth, seventh … week of BUILD
+  where that is a load week, never in two weeks running, and tops out at
+  3,500 m, so race distance belongs to PEAK; its first taper Friday swims 2,600 m
+  with the race-effort set, its second 1,800 m easy
+  (`tests/planner/menus/test_ironman_moderate_plans.py`). Scored by `long_swim_peak`
   (materialized metres vs the 3,800–4,500 band) → 0 across the matrix. Honest
   wall-clock accounting raised swim share to ~21% (lit band 15–20%):
   `sport_mix_swim` reads ~0.09–0.12 on BASIC/COMP — swim volume in metres is unchanged; only its time
@@ -289,9 +299,12 @@ read the site, note what looks wrong or under-specified, add a requirement.
   `sessions/session_generator.py:race_sim_weeks`)
 - `[x]` **R-PP-003**: TAPER weeks MUST be monotonically non-increasing in planned
   hours and in each sport's longest session, and the first TAPER week MUST drop
-  below the final PEAK-phase LOAD week.
-  *Verified across the IM sweep (7.67 > 5.08 > 3.42 h; first taper < final PEAK
-  LOAD at every horizon).* (`macro/capacity.py:158`,
+  below the week directly before it, whatever that week's mode.
+  *Verified for the Ironman and the marathon at every tier and horizon, and every
+  second horizon at 1.5 times the default volume. Previous rule, until 2026-12-24:
+  below the final PEAK-phase LOAD week, which skipped a recovery week between the two
+  and passed an Ironman taper that opened a quarter above it (R-PHASE-015).*
+  (`macro/capacity.py:158`,
   `sessions/menus/running_marathon.yaml` `taper/taper`,
   `tests/planner/test_taper_falls.py`)
 - `[x]` **R-PP-004**: A-goal phases MUST be ordered BASE → BUILD → PEAK → TAPER
@@ -314,6 +327,17 @@ read the site, note what looks wrong or under-specified, add a requirement.
   a taper of `PEAK_SHED_MIN_TAPER_WEEKS` (3) or more: before a shorter taper
   the plan sheds in its taper weeks alone. (`macro/capacity.py:_peak_load_shed_window`,
   `macro/capacity.py:143-166`)
+- `[x]` **R-PP-008**: The Ironman MODERATE peak's last load weekend, 21 days before the
+  race, MUST hold the long ride (at most 245 min), a short race-effort brick
+  (`run_brick_im_tempo`, 22-35 min) and an easy long run of 105-120 min
+  (`peak_sun_long_run_last`), and no Sunday run after it may be longer than the one
+  before it (120, 80, 40 min). The long brick (`run_brick_long`, 70-95 min, an easy
+  45-60 min run the day after) falls on the third of four PEAK load weeks only; a PEAK
+  of three load weeks (22-28, 31 and 35 weeks) has none. *Why:* the race's own run
+  needs a long run about three weeks out, and until 2026-12-24 the last peak Sunday
+  was the easy 60 minutes and the taper's first Sunday 80: the run grew into the
+  taper. (`sessions/menus/ironman.yaml` `peak/load`,
+  `tests/planner/menus/test_ironman_moderate_plans.py`)
 
 ---
 
@@ -322,7 +346,7 @@ read the site, note what looks wrong or under-specified, add a requirement.
 - `[x]` **R-SC-001**: Workout title must be a human-readable name, not an `activity_key` slug
 - `[x]` **R-SC-002**: Repeated interval and drill sets must render as repeat blocks (`N × dur @ target / recovery`), not one row per rep
 - `[x]` **R-SC-003**: The running-power-vs-pace disclaimer must only appear on steps whose primary target is running power
-- `[x]` **R-SC-004**: Every workout step list must include an explicit warmup and cooldown — no session may render as a single multi-hour interval
+- `[x]` **R-SC-004**: Every workout step list must include an explicit warmup and cooldown — no session may render as a single multi-hour interval; a brick run without a warm-up of its own (R-SC-029) opens on its main block
 - `[x]` **R-SC-005**: Achieved TSS must lie within the declared `tss_min`–`tss_max` range
 - `[x]` **R-SC-006**: Sub-minute durations must render in seconds, never as fractional minutes
 - `[x]` **R-SC-007**: Zero-duration steps must be omitted from the card
@@ -332,7 +356,7 @@ read the site, note what looks wrong or under-specified, add a requirement.
 - `[x]` **R-SC-011**: A step's description must match its prescribed intensity — a Z2/Z3 interval cannot reuse the generic "easy aerobic, conversational pace" blurb
 - `[x]` **R-SC-012**: Each sub-block of a progression run (or any multi-segment endurance step) must carry its own intensity-specific cue, not the same description on every block
 - `[x]` **R-SC-013**: A "recovery" step longer than its preceding work step must be described as steady-state riding/running, not "active recovery" (e.g. 55-min Z2 segments inside `BIKE_LONG_IM_RACE_PACE`)
-- `[x]` **R-SC-014**: Sessions over 75 min must carry a fueling/hydration cue (g/h carbs, when to start) on the header or main step — long rides and runs are nutrition rehearsals (goal-agnostic; the run cue was wrongly IM-gated before, and left the trail long run and the back-to-back day out until 2026-10-06)
+- `[x]` **R-SC-014**: Sessions over 75 min must carry a fueling/hydration cue (g/h carbs, when to start) on the header or main step — long rides and runs are nutrition rehearsals (goal-agnostic; the run cue was wrongly IM-gated before, and left the trail long run and the back-to-back day out until 2026-10-06; in an Ironman plan the long brick `run_brick_long` carries its cue at any length since 2026-12-24, in the carbohydrate band of the ride and run together, since the athlete arrives on it with hours already ridden)
 - `[x]` **R-SC-015**: Reps too short to elicit VO₂max must not use the "VO₂max effort — near maximal sustainable" boilerplate that suits 3-5 min reps: ≤30 s reads as sprint/stride wording, 30-90 s as speed-rep wording (VO₂ kinetics need ~90 s+ of sustained work)
 - `[x]` **R-SC-016**: Step durations of 10 min or longer must round to whole minutes — never render "36m 56s" or "33m 29s"
 - `[x]` **R-SC-017**: Swim cards must display an estimated total session duration alongside distance, so triathletes can plan pool time
@@ -343,11 +367,11 @@ read the site, note what looks wrong or under-specified, add a requirement.
 - `[x]` **R-SC-022**: `bike_long_im_race_pace` interval descriptions must reflect IM race-pace work, not paste the generic "Easy aerobic effort — conversational pace, building base endurance" copy from `bike_long`
 - `[x]` **R-SC-023**: The Z2 segments inside `bike_long_im_race_pace` (currently 4 × ~55 min between race-pace reps) must read as steady-state aerobic riding, not as "Active recovery — keep moving, very easy effort"
 - `[~]` **R-SC-024**: Long brick sessions (`run_brick_long`, `run_brick_im_tempo`) must reference the paired bike workout on the card — which ride precedes it, and within how many minutes of dismount the run starts (card now carries a generic 5-min-of-dismount note; resolving the specific paired bike requires plan-context, not yet wired)
-- `[x]` **R-SC-025**: IM swim sessions ≥2,000 m (`swim_long`, IM-distance `swim_endurance`) must include open-water guidance — sighting cadence, wetsuit cue, bilateral breathing — or offer an OWS variant
-- `[x]` **R-SC-026**: IM long runs (≥2 h `run_long`, `run_long_progression`) must spell out walk-break and on-the-run fueling cadence — IM marathon training is not equivalent to standalone marathon long runs
+- `[x]` **R-SC-025**: IM swim sessions ≥2,000 m (`swim_long`, `swim_long_race_pace`, IM-distance `swim_endurance`) must include open-water guidance — sighting cadence, wetsuit cue, bilateral breathing — or offer an OWS variant
+- `[x]` **R-SC-026**: IM long runs (`run_long`, `run_long_im_progression`, from 90 min) must spell out walk-break and on-the-run fueling cadence — IM marathon training is not equivalent to standalone marathon long runs
 - `[x]` **R-SC-027**: IM race-week openers (`bike_opener`) and primers must state their "race-day minus N" purpose and "ride/run into form" intent, not read as a generic easy ride
 - `[x]` **R-SC-028**: IM race-rehearsal sessions (long race-pace rides, long bricks) must call out gear/kit — aero bars, race-day nutrition, race shoes, race kit — these are dress rehearsals, not just hour-counters
-- `[x]` **R-SC-029**: When a brick's bike leg serves as the run warmup (`run_brick_im_tempo` currently has a 0 s warmup that R-SC-007 hides), the card must state "no separate run warmup — bike legs are your warmup", not silently omit the WU row
+- `[x]` **R-SC-029**: When a brick's bike leg serves as the run warmup (`run_brick_him_tempo` and `run_brick_im_tempo` build no warm-up step), the card must state "no separate run warmup — bike legs are your warmup", not silently omit the WU row
 - `[ ]` **R-SC-030**: IM session cards must surface race-distance context (e.g. "swim ≈ 80% of race distance", "ride ≈ 60% of race bike split", "run ≈ 50% of IM marathon") so athletes can calibrate the session against the 3.8 km / 180 km / 42.2 km targets
 - `[x]` **R-SC-031**: A coaching note that names a race distance must be routed by the plan's goal, not by duration alone — the R-SC-026 IM run-leg note fires only for `GoalType.IRONMAN` (a half-Ironman PEAK long run reaches 95-125 min and used to inherit it), and a goalless render (ad-hoc `build_workout`) emits no goal-specific note at all
 
@@ -368,3 +392,49 @@ read the site, note what looks wrong or under-specified, add a requirement.
   devtools. `training/load.tss_per_hour` — the
   per-sport IF-curve, 1 internal call and 1 test import — became
   `tss_per_hour_at_if`, named for the input that distinguishes it.*
+- `[x]` **R-CC-003**: On a replan the athlete's recent weekly hours per sport MUST be
+  the highest of four medians: the last six complete weeks; the last three load weeks;
+  the same three counting what is finished of the current week; every load week in the
+  six-week window. The plan's own timeline (`PhasePlan.prior_weeks`) says which weeks
+  were load weeks; recovery, race, easier and taper weeks are left out, and a window
+  without a load week reads the plain median. A fresh plan reads the six-week median
+  alone. *Why:* the plan's own recovery weeks are no loss of fitness, yet they lowered
+  the median. Until 2026-12-24 an athlete who did all of a 24-week Ironman plan
+  lost 7.9 h over the rest of it on an average replan and 24.6 h at worst (3.9 and
+  12.2 now), and the top ride fell from 303 minutes to 215-251. The six-week median
+  stays a floor, so weeks really missed read as before. The three plan-aware medians
+  count only while fewer than 21 days have passed since the end of the last week that
+  held at least a third of the load weeks' median, light weeks included: three weeks
+  without real training are lost fitness, and read as the plain median alone.
+  (`planning/generate_plan.py:_easier_weeks`,
+  `intervals/athlete_source.py:_median_weekly_hours`)
+- `[x]` **R-CC-004**: A fresh race plan of 16 weeks or more whose first 12 weeks average
+  under 0.9 of the athlete's recent weekly hours MUST say so, with both numbers. The
+  plan's hours leave out optional sessions and are read before days off are removed: an
+  absence is not a light plan. The warning MUST stay silent on a replan, for a
+  maintenance goal, for a shorter plan, and when both numbers round to the same whole
+  hour. A weekly hours cap under the recent hours takes their place in the 0.9 test: a
+  plan near the cap is the athlete's own choice, one far under it is not. A goal whose
+  only sport is running says "run" and "running". (`planning/generate_plan.py:volume_above_plan_warning`)
+- `[x]` **R-CC-005**: A replan MUST NOT warn about a peak it has behind it: the
+  hours-based rehearsal and key-session warnings are silent once a PEAK LOAD week is in
+  `prior_weeks`, and the skipped-rehearsal warning (R-SESS-023) once the race-sim week
+  is. *Why:* the peak's hours are read off the weeks to come, so until 2026-12-24 an
+  athlete who had trained the whole plan was told after a late replan that their volume
+  was too low. (`planning/generate_plan.py:collect_plan_warnings`,
+  `planning/generate_plan.py:rehearsal_skipped_warning`)
+- `[x]` **R-CC-006**: After `pause_training` the first seven days back MUST be cut by
+  40 %, and after 14 days out or more the next seven by 20 %. A session in a RECOVERY
+  week MUST stay as planned, with nothing written or pushed: that week is light already.
+  A cut that is refused, or whose push fails, MUST reach the athlete as a caveat, in
+  either week. A week that holds a race, and the easier week after one, MUST stay as
+  planned when it comes second, and the caveat names a second week only when that week
+  has days to cut. A resume date set through `set_plan_directives` builds the same
+  return, its days out counted from next Monday, when a directive starts to count.
+  On both paths the days out include what lies behind already: the skipped sessions
+  since the last one kept, and whole weeks a directive emptied. A return moved later
+  counts from the first of these, so rest days before it are left out.
+  *Previous rule, until 2026-12-24: the first seven
+  days were cut whatever the week, and the second week came back at full size after a
+  break of any length.* (`planning/pause_training.py`,
+  `tests/planning/test_pause_training.py`)

@@ -489,6 +489,7 @@ _IM_RACE_REHEARSAL_KEYS: frozenset[ActivityKey] = frozenset(
 _OWS_CAPABLE_KEYS: frozenset[ActivityKey] = frozenset(
     {
         ActivityKey.SWIM_LONG,
+        ActivityKey.SWIM_LONG_RACE_PACE,
         ActivityKey.SWIM_ENDURANCE,
         ActivityKey.SWIM_THRESHOLD,
         ActivityKey.SWIM_CSS,
@@ -506,6 +507,10 @@ _IM_RUN_LEG_GOALS: frozenset[GoalType] = frozenset({GoalType.IRONMAN})
 #: Fluid on a card: the brief sheet's band (endury/planning/brief/fuelling.yaml,
 #: which holds the evidence). tests/planning/test_card_fuel_cues.py holds the two equal.
 _FLUID_CUE = "400-700 ml fluid / h, to thirst"
+
+#: The ride before an Ironman plan's long brick run, in minutes, as its fuel
+#: cue counts it: with the run, ride and run together always pass three hours.
+_LONG_BRICK_RIDE_MIN = 180.0
 
 
 def _carb_cue(duration_min: float) -> str:
@@ -543,11 +548,13 @@ def _round_vert_m(meters: float) -> int:
     return max(50, round(meters / 50.0) * 50)
 
 
-#: Long/brick run keys whose 75'+ renders carry a fueling cue.
+#: Long/brick run keys whose 75'+ renders carry a fueling cue; in an Ironman
+#: plan the long brick has its own, at any length.
 _LONG_RUN_FUELING_KEYS: frozenset[ActivityKey] = frozenset(
     {
         ActivityKey.RUN_LONG,
         ActivityKey.RUN_LONG_PROGRESSION,
+        ActivityKey.RUN_LONG_IM_PROGRESSION,
         ActivityKey.RUN_LONG_WITH_MP,
         ActivityKey.RUN_BRICK_LONG,
         ActivityKey.RUN_TRAIL_LONG,
@@ -583,8 +590,8 @@ def coaching_notes(
     and race-rehearsal gear/kit cues.
 
     Every other note is routed by sport, activity key, and duration alone;
-    only the IM run-leg note names a race distance, so it is the only one
-    gated on ``goal``.
+    only the IM run-leg note, which names a race distance, and the long
+    brick's fuel cue, which counts an IM plan's ride, are gated on ``goal``.
 
     Args:
         placed: The placed session being rendered.
@@ -642,7 +649,14 @@ def coaching_notes(
             "and hike the steep sections rather than forcing them."
         )
 
-    if (
+    if key == ActivityKey.RUN_BRICK_LONG and goal in _IM_RUN_LEG_GOALS:
+        # intent: the carb band follows the whole effort, not the run alone.
+        notes.append(
+            "<b>Fueling:</b> keep eating off the bike: "
+            f"{_carb_cue(_LONG_BRICK_RIDE_MIN + duration_min)} across ride and "
+            f"run, via gels or chews, {_FLUID_CUE}; this is the race-day pattern."
+        )
+    elif (
         sport == SportType.RUNNING
         and key in _LONG_RUN_FUELING_KEYS
         and duration_min >= 75.0

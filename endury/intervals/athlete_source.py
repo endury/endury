@@ -56,6 +56,13 @@ _LONGEST_WINDOW_DAYS = 42
 #: Number of complete ISO weeks feeding the weekly-hours median.
 _HOURS_MEDIAN_WEEKS = 6
 
+#: Load weeks a replan reads the athlete's current level from.
+_LEVEL_WEEKS = 3
+
+#: From this many days without a real training week a replan reads a break as
+#: lost fitness: the plain median alone.
+_LAYOFF_DAYS = 21
+
 #: Floor measured weekly hours at this fraction of the goal default so a
 #: thin history cannot drive capacity below the menu minimums (QP infeasible).
 _HOURS_FLOOR_FRACTION = 0.5
@@ -132,28 +139,54 @@ def _duration_hours(activity: IntervalsActivity) -> float:
     return float(seconds) / 3600.0
 
 
-def _median_weekly_hours(acts: list[IntervalsActivity], today: date) -> float:
+def _median_weekly_hours(
+    acts: list[IntervalsActivity],
+    today: date,
+    easier_weeks: frozenset[date] | None = None,
+) -> float:
     """Median training hours over the last complete ISO weeks.
 
     The week containing *today* is incomplete and excluded; zero-hour weeks
     count (the median is what makes this robust to sick weeks, not
-    exclusion).
+    exclusion). On a replan the weeks the plan itself made light say nothing
+    about the athlete's level, so the reading is the highest of four medians:
+    that plain one; the last ``_LEVEL_WEEKS`` load weeks, which follow a
+    building plan; the same with what is finished of the current week, so a
+    Sunday replan reads like the next Monday's; and every load week in the
+    window, which survives two missed weeks. After ``_LAYOFF_DAYS`` since the
+    end of the last week that held a third of that level, light weeks
+    included, only the plain median counts.
 
     Args:
         acts: Activities for one sport.
         today: Reference date.
+        easier_weeks: Mondays of the recovery, race and taper weeks behind a
+            replan; ``None`` without a plan behind the athlete.
 
     Returns:
         Median weekly hours over the window.
     """
     week_start = today - timedelta(days=today.weekday())
     window_start = week_start - timedelta(weeks=_HOURS_MEDIAN_WEEKS)
-    buckets = [0.0] * _HOURS_MEDIAN_WEEKS
+    buckets = [0.0] * (_HOURS_MEDIAN_WEEKS + 1)
     for act in acts:
         day = activity_date(act)
-        if day is not None and window_start <= day < week_start:
+        if day is not None and window_start <= day <= today:
             buckets[(day - window_start).days // 7] += _duration_hours(act)
-    return float(statistics.median(buckets))
+    readings = [buckets[:-1]]
+    if easier_weeks is not None:
+        load = [
+            hours
+            for index, hours in enumerate(buckets[:-1])
+            if window_start + timedelta(weeks=index) not in easier_weeks
+        ]
+        with_current = load if week_start in easier_weeks else [*load, buckets[-1]]
+        real = statistics.median(load or [0.0]) / 3.0
+        last_real = max(i for i, hours in enumerate(buckets) if hours >= real)
+        last_day = window_start + timedelta(weeks=last_real, days=6)
+        if (today - last_day).days < _LAYOFF_DAYS:
+            readings += [load[-_LEVEL_WEEKS:], with_current[-_LEVEL_WEEKS:], load]
+    return float(max(statistics.median(weeks) for weeks in readings if weeks))
 
 
 def _median_weekly_elevation_m(
@@ -294,6 +327,7 @@ def _measured_state(
     today: date,
     ctl_atl: dict[SportType, tuple[float, float] | None],
     thresholds: dict[SportType, SportThresholds],
+    easier_weeks: frozenset[date] | None,
 ) -> SportState:
     """Build a history-measured ``SportState`` for one sport.
 
@@ -307,7 +341,7 @@ def _measured_state(
     atl_0: float | None = measured_load[1] if measured_load is not None else None
 
     hours_floor = default_state.recent_weekly_hours * _HOURS_FLOOR_FRACTION
-    weekly_hours = max(_median_weekly_hours(acts, today), hours_floor)
+    weekly_hours = max(_median_weekly_hours(acts, today, easier_weeks), hours_floor)
 
     family = _LONGEST_FAMILY[sport]
     longest_min = _longest_recent_minutes(acts, today)
@@ -387,6 +421,7 @@ def resolve_from_intervals(
     today: date,
     goals: list[RaceGoal],
     self_assessment: Mapping[str, SelfAssessmentEntry] | None = None,
+    easier_weeks: frozenset[date] | None = None,
 ) -> ResolvedAthleteState:
     """Resolve every goal sport to the best available evidence.
 
@@ -402,6 +437,8 @@ def resolve_from_intervals(
         goals: The plan's race goals (the A-race picks the sport set).
         self_assessment: Stored questionnaire answers keyed by sport value
             (``"running"``/``"cycling"``/``"swimming"``).
+        easier_weeks: Mondays of the weeks behind a replan the plan itself
+            made light, left out of the weekly-hours reading.
 
     Returns:
         The resolved state, the per-sport source labels, the thresholds
@@ -424,7 +461,13 @@ def resolve_from_intervals(
         row = reported.get(sport.value)
         if _sport_is_measured(acts, today):
             sports[sport] = _measured_state(
-                sport, acts, default_state, today, ctl_atl, thresholds
+                sport,
+                acts,
+                default_state,
+                today,
+                ctl_atl,
+                thresholds,
+                easier_weeks,
             )
             sources[sport] = "history"
             elevation[sport] = _median_weekly_elevation_m(acts, today)

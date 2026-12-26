@@ -140,6 +140,7 @@ ACTIVITY_DISPLAY_NAMES: dict[ActivityKey, str] = {
     ActivityKey.RUN_10K_RACE_PACE: "10K Race-Pace Intervals",
     ActivityKey.RUN_SPEED: "Speed Intervals",
     ActivityKey.RUN_LONG_PROGRESSION: "Long Progression Run",
+    ActivityKey.RUN_LONG_IM_PROGRESSION: "Long Run to Full-Distance Pace",
     ActivityKey.RUN_AEROBIC_TEMPO: "Aerobic Tempo Run",
     ActivityKey.RUN_BRICK_SHORT: "Brick Run (Short)",
     ActivityKey.RUN_BRICK_LONG: "Brick Run (Long)",
@@ -173,6 +174,7 @@ ACTIVITY_DISPLAY_NAMES: dict[ActivityKey, str] = {
     # Swimming
     ActivityKey.SWIM_ENDURANCE: "Endurance Swim",
     ActivityKey.SWIM_LONG: "Long Swim",
+    ActivityKey.SWIM_LONG_RACE_PACE: "Long Swim with Race Effort",
     ActivityKey.SWIM_RECOVERY: "Recovery Swim",
     ActivityKey.SWIM_CSS: "CSS Intervals",
     ActivityKey.SWIM_CSS_SHORT: "Short CSS Intervals",
@@ -234,15 +236,15 @@ ACTIVITY_BRIEFS: dict[ActivityKey, str] = {
         "whether it counted, you did it right."
     ),
     ActivityKey.RUN_TEMPO: (
-        "One continuous block at comfortably hard tempo effort after a "
-        "proper warmup — controlled breathing, no surging. Lock the pace in "
-        "over the first few minutes and hold it to the end rather than "
-        "starting fast and fading."
+        "Tempo running at a comfortably hard effort after a proper warmup, in "
+        "one block or several — controlled breathing, no surging. Lock the "
+        "pace in over the first few minutes and hold it to the end rather "
+        "than starting fast and fading."
     ),
     ActivityKey.RUN_THRESHOLD: (
-        "Reps of 5-6 minutes right at threshold pace with short jog "
-        "recoveries — hard but repeatable, not a race. Settle into each rep "
-        "during the first minute; the last one should look like the first."
+        "Reps right at threshold pace with short jog recoveries — hard but "
+        "repeatable, not a race. Settle into each rep during the first "
+        "minute; the last one should look like the first."
     ),
     ActivityKey.RUN_VO2MAX: (
         "Hard 3-4 minute reps at VO₂max effort with equal-length recoveries "
@@ -257,8 +259,8 @@ ACTIVITY_BRIEFS: dict[ActivityKey, str] = {
         "recoveries genuinely jogging."
     ),
     ActivityKey.RUN_PROGRESSION: (
-        "Progression run that steps up from easy to near-threshold across "
-        "four blocks. Be disciplined about how slowly you start — the whole "
+        "Progression run that steps up from easy to near-threshold, block by "
+        "block. Be disciplined about how slowly you start — the whole "
         "session only works if the last block is the fastest."
     ),
     ActivityKey.RUN_FARTLEK: (
@@ -267,7 +269,7 @@ ACTIVITY_BRIEFS: dict[ActivityKey, str] = {
         "keep the easy portions truly easy so each surge has snap."
     ),
     ActivityKey.RUN_HILL_REPEATS: (
-        "Strong uphill reps of 2-3 minutes at hard but controlled effort, "
+        "Strong uphill reps at hard but controlled effort, "
         "jogging back down to recover. Drive from the hips with a tall "
         "posture and short quick steps; effort is the target, pace on a "
         "hill tells you nothing. The session is the reps added up: that "
@@ -307,15 +309,20 @@ ACTIVITY_BRIEFS: dict[ActivityKey, str] = {
         "the shoulders, stay tall, and stop if turnover gets sloppy."
     ),
     ActivityKey.RUN_LONG_PROGRESSION: (
-        "Long run that builds from easy to strong sub-threshold effort over "
-        "three steps. Start conservatively and let heart rate lead; the "
-        "payoff is running well in the final third on tired legs."
+        "Long run that builds from easy to strong sub-threshold effort, step "
+        "by step. Start conservatively and let heart rate lead; the payoff "
+        "is running well at the end on tired legs."
+    ),
+    ActivityKey.RUN_LONG_IM_PROGRESSION: (
+        "Long run that starts easy and finishes at full-distance race pace. "
+        "That pace should feel almost too easy at first; the point is to hold "
+        "it, and your fuelling, on tired legs without speeding up."
     ),
     ActivityKey.RUN_AEROBIC_TEMPO: (
-        "Extended steady block at strong aerobic effort — firmer than easy, "
-        "softer than threshold, held by heart rate. It should feel "
-        "sustainable throughout; if you're counting down the minutes, ease "
-        "off."
+        "Steady running at strong aerobic effort, in one block or several — "
+        "firmer than easy, softer than threshold, held by heart rate. It "
+        "should feel sustainable throughout; if you're counting down the "
+        "minutes, ease off."
     ),
     ActivityKey.RUN_BRICK_SHORT: (
         "Short run straight off the bike at easy aerobic effort. Expect "
@@ -323,9 +330,10 @@ ACTIVITY_BRIEFS: dict[ActivityKey, str] = {
         "posture and they'll come around."
     ),
     ActivityKey.RUN_BRICK_LONG: (
-        "Long endurance run off the bike at race effort on already-fatigued "
-        "legs. Settle into rhythm over the first ten minutes, then hold "
-        "steady and rehearse your race-day fueling exactly."
+        "Long steady run off the bike on already-fatigued legs, held by heart "
+        "rate at the calm end of full-distance race effort. Settle into "
+        "rhythm over the first ten minutes, then hold steady and rehearse "
+        "your race-day fueling exactly."
     ),
     ActivityKey.RUN_BRICK_HIM_TEMPO: (
         "Run off the bike at half-distance race pace — sub-threshold tempo, "
@@ -381,8 +389,8 @@ ACTIVITY_BRIEFS: dict[ActivityKey, str] = {
     ),
     ActivityKey.BIKE_LONG_SWEET_SPOT: (
         "Long endurance ride with sweet-spot blocks (just under FTP) folded "
-        "into steady Z2 riding. Ride the easy stretches genuinely easy so "
-        "each block lands at the same power as the first."
+        "into steady Z2 riding. Hold the stretches between them steady rather "
+        "than pushing, so each block lands at the same power as the first."
     ),
     ActivityKey.BIKE_LONG_HIM_RACE_PACE: (
         "Long ride built around sustained half-distance race-effort blocks "
@@ -391,8 +399,8 @@ ACTIVITY_BRIEFS: dict[ActivityKey, str] = {
         "it on the day."
     ),
     ActivityKey.BIKE_LONG_IM_RACE_PACE: (
-        "Long ride with full-distance race-effort blocks separated by long steady "
-        "endurance stretches — the last block comes when you're already "
+        "Long ride with full-distance race-effort blocks and short steady "
+        "stretches between them — the last block comes when you're already "
         "tired, on purpose. Hold position and effort there, and practise "
         "race-day fuelling throughout."
     ),
@@ -402,7 +410,7 @@ ACTIVITY_BRIEFS: dict[ActivityKey, str] = {
         "blood and finish fresher than you started."
     ),
     ActivityKey.BIKE_SWEET_SPOT: (
-        "Long reps just under threshold — firm and steady, comfortably "
+        "Reps just under threshold — firm and steady, comfortably "
         "uncomfortable, never a maximal effort. Hold the same power on the "
         "last rep as the first; if it's fading, you started too hard."
     ),
@@ -412,13 +420,13 @@ ACTIVITY_BRIEFS: dict[ActivityKey, str] = {
         "like work you could hold for one more rep."
     ),
     ActivityKey.BIKE_OVER_UNDER: (
-        "Each rep swings two minutes just under your FTP and one minute just "
-        "over it, three times through. Ride the unders steady, lift the "
-        "overs without sprinting, and settle straight back down — learning "
-        "to recover while still working is the point."
+        "Each rep swings between two minutes just under your FTP and one "
+        "minute just over it. Ride the unders steady, lift the overs without "
+        "sprinting, and settle straight back down — learning to recover "
+        "while still working is the point."
     ),
     ActivityKey.BIKE_VO2MAX: (
-        "Hard three-to-five-minute reps well above FTP, breathing deep and "
+        "Hard reps of a few minutes well above FTP, breathing deep and "
         "ragged by the end of each one. Ride the first rep at a power you "
         "can repeat — the last rep is what makes the session count."
     ),
@@ -429,9 +437,10 @@ ACTIVITY_BRIEFS: dict[ActivityKey, str] = {
         "brief and honest; the short rests are the whole point."
     ),
     ActivityKey.BIKE_TEMPO: (
-        "One sustained block at tempo — firm, rhythmic, breathing "
-        "noticeably but under control. Settle into a steady cadence and "
-        "hold it flat rather than pushing hills and coasting descents."
+        "Steady tempo riding, in one block or several — firm, rhythmic, "
+        "breathing noticeably but under control. Settle into a steady "
+        "cadence and hold it flat rather than pushing hills and coasting "
+        "descents."
     ),
     ActivityKey.BIKE_CADENCE: (
         "Easy ride with short high-cadence blocks at 100-110 rpm. Keep "
@@ -476,16 +485,20 @@ ACTIVITY_BRIEFS: dict[ActivityKey, str] = {
         "and let rhythm and breathing settle — this is about time in the "
         "water, not pace."
     ),
+    ActivityKey.SWIM_LONG_RACE_PACE: (
+        "The long swim that opens at race effort: a few seconds per 100 m "
+        "slower than your threshold pace, strong but settled. Then swim "
+        "easily to the end and keep the same stroke as you tire."
+    ),
     ActivityKey.SWIM_RECOVERY: (
-        "Short, loose, and genuinely easy — freestyle or backstroke, "
+        "Loose and genuinely easy — freestyle or backstroke, "
         "whatever feels good on your shoulders. Long glide, soft catch, no "
         "effort worth measuring; get out feeling better than you got in."
     ),
     ActivityKey.SWIM_CSS: (
-        "CSS interval set: reps at your critical swim speed with only "
-        "20-25 seconds rest, so the effort accumulates across the set. "
-        "Pace the first rep like the last one — go out fast and the short "
-        "rest will bury you."
+        "CSS interval set: reps at your critical swim speed on short rest, so "
+        "the effort accumulates across the set. Pace the first rep like the "
+        "last one — go out fast and the short rest will bury you."
     ),
     ActivityKey.SWIM_CSS_SHORT: (
         "A compact CSS set: a short warm-up, then reps at your critical "
@@ -503,7 +516,7 @@ ACTIVITY_BRIEFS: dict[ActivityKey, str] = {
         "pace and stroke count identical from the first 50 to the last."
     ),
     ActivityKey.SWIM_THRESHOLD: (
-        "Sustained threshold reps of 200-400 m with short rest, swum at a "
+        "Sustained threshold reps with short rest, swum at a "
         "hard-but-controlled pace you could hold for a long time. "
         "Negative-split each rep rather than fading, and keep breathing "
         "patterns consistent throughout."

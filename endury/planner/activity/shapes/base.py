@@ -903,8 +903,8 @@ class FixedProtocolActivity(ActivityDefinition):
         """
         if self._is_rest_target(target_tss):
             return _rest_workout(self.key)
-        if self.protocol_steps:  # pragma: no cover
-            return StructuredWorkout(  # pragma: no cover
+        if self.protocol_steps:
+            return StructuredWorkout(
                 workout_name=self.key, steps=list(self.protocol_steps)
             )
         steps: list[WorkoutStep] = [

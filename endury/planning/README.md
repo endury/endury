@@ -12,16 +12,21 @@ SQL.
 - **Athlete state** comes from measured intervals.icu history first, a
   stored self-assessment second and the goal's default last. A goal sport
   with no measurement refuses with `athlete_data_required` until the
-  athlete answers the questionnaire.
+  athlete answers the questionnaire. A replan leaves the weeks the plan
+  itself made light out of the recent hours, so a recovery week is not
+  read as lost fitness. Three weeks without real training are.
 - **Generate** runs the planner and materialises the sessions into the
   stored shape. It refuses a tier no menu offers (`plan_not_offered`) and
   an Experimental plan until the athlete confirms (`experimental_plan`).
-  A replan, and a race added to a stored plan, pass both gates.
+  A replan, and a race added to a stored plan, pass both gates. The
+  preview warns when the plan asks for clearly less than the athlete
+  trains now, or cannot hold its longest sessions.
 - **Commit** stores the plan, pushes every session as a calendar event
   and refreshes the coach's plan brief. A failed push never rolls back
   the commit; the next push retries what is missing, replaced workouts it
   could not delete included.
-- **Replan** regenerates from next Monday on the plan's own timeline.
+- **Replan** regenerates from next Monday on the plan's own timeline:
+  the tests, the week count and the interval sets go on where they stood.
   When the athlete edited pushed events by hand, it first answers with
   the readback diff and asks to confirm.
 - **Compliance** is read live from intervals.icu on every calendar load.
@@ -50,6 +55,11 @@ Each verb reaches one part of the calendar and no other.
 | `set_session_status` | `session_status.py` | One session's status; skipping deletes its event, un-skipping re-pushes it, linking an activity moves the session to its day. |
 | `skip_session` | `session_status.py` | The coach's skip: a preview first, the status write on Apply. |
 | `move_planned_session` | `commit_plan.reschedule_session` | One session to a day in another week. |
+
+The first week back from a pause is cut, and after a long break the
+second too, by less. A recovery week stays as planned, because it is
+light already, and so does a race week that comes second. A resume date
+set as a directive gets the same return.
 
 A pause always starts today. A window that has not started yet is
 refused with a redirect to `set_plan_directives`, and every applied pause
@@ -87,7 +97,7 @@ points at `create_plan`.
 | `replan_plan.py` | `run_replan` from next Monday or a resume date, with the readback diff. |
 | `adjust_week.py` | `adjust_current_week`. |
 | `swap_session.py` | `swap_planned_session`. |
-| `pause_training.py` | `pause_training`, and `trim_first_week` for the week after a pause. |
+| `pause_training.py` | `pause_training`, and the lighter week or two after it; `trim_first_week` and `trim_second_week` for a resume date set as a directive. |
 | `schedule_workout.py`, `plan_extra_session.py` | `schedule_workout`; the coach-extra row and its guards. |
 | `unschedule_workout.py` | Removes the coach's own bookings; `pause_without_plan`. |
 | `plan_directives.py` | `PlanDirectives`: parse, apply and merge the windows. |

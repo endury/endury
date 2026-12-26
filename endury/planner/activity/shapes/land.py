@@ -458,6 +458,9 @@ class FixedBlockActivity(ActivityDefinition):
                 description=_step_description("cooldown", self.if_cooldown),
             ),
         ]
+        # A brick off the bike has no warm-up of its own.
+        if not self.warmup_min:
+            del steps[0]
         return StructuredWorkout(workout_name=self.key, steps=steps)
 
     def segments(

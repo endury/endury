@@ -138,10 +138,19 @@ most and swims the rest of a longer booking as easy freestyle, up to
    nothing. On its weeks the variant wins its group outright; on every
    other week it is absent, so its group's stand-ins need windows that
    cover the whole phase. The fitness tests use it: an athlete tests in
-   week 1 and every eight weeks, whatever the horizon.
-5. `rotation: [A, B]` alternates the activity key week-over-week.
+   week 1 and every eight weeks, whatever the horizon. A session that
+   belongs to a test week only, such as the Ironman's easy ride between
+   its bike and run test, can carry it too.
+5. `rotation: [A, B]` alternates the activity key week-over-week. It
+   counts every week of the phase, recovery weeks included, from the
+   phase's first. To keep a member out of the opening week, give that
+   week its own slot (`window: [0.0, 0.05]`) in the same `group` and
+   `progression`, as the Ironman moderate build Friday swim does.
 5. A `progression:` variant ramps from the athlete's current longest
-   within its bounds (10 %/week cap).
+   within its bounds (10 %/week cap). A swim without one climbs its
+   authored range over the phase. A run or ride without one does too, but
+   only up to one step over its sport's floor (75 min running, 90
+   cycling): authored above that, it stays at its minimum all phase.
 6. `brick: true` co-locates with the **most recent preceding cycling
    slot in the list** — slot order is load-bearing; keep a brick
    immediately after its bike.
@@ -176,7 +185,9 @@ most and swims the rest of a longer booking as easy freestyle, up to
    capped the same way, so no easy run outgrows the long run. It never
    feeds the ramp. The trail menus ease their recovery and taper long
    runs, and the 100K recovery Saturday and taper Sunday; the
-   half-Ironman and half-marathon menus ease their taper long run.
+   half-Ironman and half-marathon menus ease their taper long run,
+   triathlon maintenance its recovery long run, and the Ironman its
+   moderate recovery Sunday runs in base and build.
 9. `optional: true` marks an extra the plan does not count on: it is
    booked at its target, titled "Optional: ", and stays outside the
    week's capacity fit and the load model, so the rest of the plan is the
@@ -215,7 +226,8 @@ other race days are evicted at runtime).
 `[tier_]<phase>_<day>_<what>` — `base_sun_long_run` (all tiers),
 `mod_base_tue_bike_climb` (tier-gated). Unique within each menu.
 Names are provenance: every placed session carries its slot name, so a
-finding can name the exact slot to edit.
+finding can name the exact slot to edit. The weekday in a name is the
+slot's day: moving a slot to another day renames it.
 
 ## The validation ladder (run after every edit)
 

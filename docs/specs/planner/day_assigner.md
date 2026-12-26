@@ -32,6 +32,12 @@ Status legend: `[x]` holds · `[!]` violated (see Known violations) · `[~]` par
   week that is not a race day, hosts no same-sport session, and holds fewer
   than 2 sessions (the menu-lint per-day ceiling — an eviction MUST NOT stack
   a third session onto race-eve); with no such day it MUST be dropped (logged).
+  Before a C race (`goal.priority == "C"`) the day before the race MUST be tried
+  last, after every earlier day of the week, and still be used rather than
+  dropping the session; an A or B race week keeps the nearest earlier day.
+  *Why:* a C race week trains on a recovery menu (R-PHASE-013), and on a weekend
+  race day that session is its long one: until 2026-12-24 it joined the Saturday
+  ride on the eve of the race. Before a weekday race the rest day moves instead.
   Evictions resolve in input order (generator emission order) and update
   occupancy, so cascading collisions land on successively earlier days —
   fully deterministic.

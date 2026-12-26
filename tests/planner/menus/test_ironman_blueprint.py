@@ -208,7 +208,8 @@ def test_race_sim_scope_is_pinned():
 
     Ironman: the BASIC big PEAK weekend, and at every tier the
     race-distance swim of the race-sim week, the one PEAK swim exempt from
-    the long-swim step (R-SESS-B-006, R-SESS-013). The MODERATE/COMPETITIVE
+    the long-swim step (R-SESS-B-006, R-SESS-013); MODERATE's has its own
+    slot, since its card opens with race effort. The MODERATE/COMPETITIVE
     PEAK p1 slots are early-peak full-volume variants, not single
     race-sim weeks — converting them to race_sim moves the pinned
     COMPETITIVE sweep (measured: composite 0.0095 → 0.0564). This pin
@@ -233,6 +234,7 @@ def test_race_sim_scope_is_pinned():
     assert sims == [
         ("ironman", "basic_peak_sat_bike_big"),
         ("ironman", "basic_peak_sun_long_run_big"),
+        ("ironman", "mod_peak_fri_swim_race_distance"),
         ("ironman", "peak_fri_swim_race_distance"),
         ("trail_100k", "t100_basic_peak_sun_second_day"),
         ("trail_100k", "t100_peak_sat_race_sim"),
@@ -241,3 +243,23 @@ def test_race_sim_scope_is_pinned():
         ("trail_50k", "t50_peak_sun_race_sim"),
         ("trail_50k", "t50_peak_tue_hills_sim"),
     ]
+
+
+_WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+def test_a_slot_named_for_a_weekday_sits_on_it():
+    """A slot's name says its day (AUTHORING.md, Naming grammar).
+
+    Every placed session carries the name, so a finding names the slot to
+    edit; a session moved to another day takes a new name with it.
+    """
+    misnamed = [
+        (goal.value, slot.name, _WEEKDAYS[slot.day])
+        for goal, blueprint in BLUEPRINTS.items()
+        for menu in blueprint.phases.values()
+        for slot in menu.slots
+        if (named := set(slot.name.split("_")) & set(_WEEKDAYS))
+        and _WEEKDAYS[slot.day] not in named
+    ]
+    assert misnamed == []

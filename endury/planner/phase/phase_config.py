@@ -20,10 +20,10 @@ BLEND_WEIGHT_C: float = 0.3
 
 # No recovery within N weeks of the A-goal taper's start (R-PHASE-015). A
 # taper of LONG_TAPER_WEEKS or more (the Ironman's three) keeps the wider
-# window and exempts PEAK, whose load demands a deload the taper then adds
-# to; a shorter taper takes the narrow window with no exemption, so the last
-# load block is two or three weeks and no recovery week sits beside a
-# one-week taper.
+# window and exempts PEAK up to its last week: its load demands a deload
+# the taper then adds to, and a load week leads into the taper; a shorter
+# taper takes the narrow window with no exemption, so the last load block is
+# two or three weeks. Neither leaves a recovery week beside the taper.
 TAPER_SUPPRESSION_WEEKS: int = 3
 SHORT_TAPER_SUPPRESSION_WEEKS: int = 2
 LONG_TAPER_WEEKS: int = 3

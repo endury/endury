@@ -132,7 +132,10 @@ _LONG_SESSION = {
         12.0,
     ),
     SportType.SWIMMING: (
-        lambda key: key in (ActivityKey.SWIM_LONG, ActivityKey.SWIM_ENDURANCE),
+        lambda key: (
+            key == ActivityKey.SWIM_ENDURANCE
+            or get_activity(key).family == ActivityFamily.LONG
+        ),
         4.0,
     ),
 }

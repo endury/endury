@@ -19,6 +19,13 @@ behind each line is in the git history.
   on the calendar or from its sheet, so one you did on another day sits
   beside its activity.
 - The day swap also offers a session of another sport.
+- The Ironman plan rehearses race effort in the water: a set of 600 m reps
+  opens some of the long Friday swims in the build, the race-distance swim
+  and the first taper week.
+- The Ironman plan's late long runs start easy and finish at full-distance
+  race pace. They used to finish faster than you will race.
+- A new race plan tells you when you already train clearly more than its
+  first three months ask for.
 
 ### Changed
 
@@ -27,6 +34,25 @@ behind each line is in the git history.
 - The chat consent and the privacy page say that an AI model other than the
   default can run on a service that keeps content to check for abuse. Chat
   asks you to tick the box once more.
+- The Ironman plan no longer puts an easy week straight before the taper.
+  Its last big weekend, three weeks before the race, keeps an easy long run
+  of up to two hours beside the long ride and a short run off the bike.
+- Ironman test days leave you fresher: a day between the bike and the run
+  test in the first week, and in the build the tests come late in the
+  recovery week. The FTP test shows its whole protocol, step by step.
+- Swims that stayed at their shortest for a whole phase now grow through it.
+  Ironman plans swim somewhat more for it, half-Ironman plans slightly more.
+- Ironman recovery weeks are lighter on the legs: the Sunday run is at most
+  three quarters of your longest long run so far.
+- Drill swims take turns between a mixed set and one focus at a time.
+- The long ride with sweet-spot blocks builds up over the plan and then keeps
+  its longest blocks, in Ironman, half-Ironman and maintenance plans. Before,
+  the blocks went up and down from ride to ride.
+- After a break of two weeks or more, your second week back is eased too,
+  not only the first. A recovery week stays as planned when you return in
+  one, because it is light already.
+- In the week of a C race, the session on race day no longer moves to the
+  day before the race when an earlier day is free.
 
 ### Fixed
 
@@ -38,6 +64,18 @@ behind each line is in the git history.
   intervals.icu keeps the other copy, or when you delete the copy it was
   linked to. Before, the session read done without its numbers, and the ride
   stood apart and counted twice in the week's load.
+- A replan keeps your level. The plan's own recovery and race weeks no longer
+  read as lost fitness, which made the rest of the plan shorter than it
+  should be, and a replan late in the peak no longer shortens the long ride
+  of the first taper week.
+- After a replan the week count and the interval sets go on where they
+  stood, and you are no longer warned about a peak you have already trained.
+- Session descriptions say what the session is. They count it within its
+  phase, name the right phase, and no longer quote lengths or reps the card
+  does not show.
+- The easy parts of tempo and threshold runs are at a pace you can jog, not
+  walk, and the Ironman plan's long run off the bike always says what to eat
+  and drink.
 
 ## [0.1.0]
 

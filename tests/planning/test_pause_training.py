@@ -13,7 +13,11 @@ from endury.planning import adjust_week as adjust_week_mod
 from endury.planning import pause_training as mod
 from endury.planning import schedule_workout as schedule_workout_mod
 from endury.planning.commit_plan import PUSH_SKIPPED_MESSAGE
-from endury.planning.pause_training import pause_training, plan_pause
+from endury.planning.pause_training import (
+    eases_second_week,
+    pause_training,
+    plan_pause,
+)
 from endury.planning.schedule_workout import schedule_workout
 from tests.planning.test_replan import (
     _TODAY,
@@ -24,7 +28,6 @@ from tests.planning.test_replan import (
 
 _THROUGH = "2026-05-27"  # the Wednesday a week after _TODAY
 _RESUME = "2026-05-28"
-_FIRST_WEEK_END = "2026-06-03"
 
 # Every pending session the fixture plan has in [_TODAY, _THROUGH].
 _IN_WINDOW = (
@@ -128,6 +131,22 @@ def _pause(
     )
 
 
+def _rows_between(
+    rows: list[SimpleNamespace], first: str, last: str
+) -> list[SimpleNamespace]:
+    return [row for row in rows if first <= str(row.date) <= last]
+
+
+def _intent(row: SimpleNamespace) -> str:
+    return json.loads(row.workout_json).get("coaching_intent", "")
+
+
+def _kept_share(rows: list[SimpleNamespace]) -> float:
+    """Minutes left of what the plan booked."""
+    booked = sum(row.duration_target_minutes for row in rows)
+    return sum(row.duration_minutes for row in rows) / booked
+
+
 def _dates(rows: list[SimpleNamespace], status: str) -> list[str]:
     return sorted(str(row.date) for row in rows if str(row.status) == status)
 
@@ -199,13 +218,14 @@ class TestApply:
         assert all(row.date >= _RESUME for row in plan_repo.inserted_rows)
 
     def test_the_first_week_back_is_trimmed_and_the_next_one_is_not(self) -> None:
+        """Out under 14 days, back on the Monday of a load week."""
         repos, plan_repo = _harness()
 
-        result = _pause(repos, client=_client())
+        result = _pause(repos, through="2026-05-31", client=_client())
 
         first_week = result["first_week"]
         assert first_week["status"] == "ok"
-        assert first_week["window"] == {"from": _RESUME, "through": _FIRST_WEEK_END}
+        assert first_week["window"] == {"from": "2026-06-01", "through": "2026-06-07"}
         assert first_week["reduce_percent"] == 40
         assert (
             first_week["totals"]["after_minutes"]
@@ -216,21 +236,183 @@ class TestApply:
         for row in plan_repo.rows:
             if row.id not in trimmed:
                 continue
-            assert _RESUME <= str(row.date) <= _FIRST_WEEK_END
-            intent = json.loads(row.workout_json)["coaching_intent"]
-            assert "in your first week back" in intent
+            assert "2026-06-01" <= str(row.date) <= "2026-06-07"
+            assert "in your first week back" in _intent(row)
 
-        later = [
-            row
-            for row in plan_repo.rows
-            if str(row.date) > _FIRST_WEEK_END and row.id not in trimmed
-        ]
+        later = [row for row in plan_repo.rows if str(row.date) > "2026-06-07"]
         assert later
-        assert not any(
-            "in your first week back"
-            in json.loads(row.workout_json).get("coaching_intent", "")
-            for row in later
+        assert not any("week back" in _intent(row) for row in later)
+
+    def test_a_long_break_eases_the_second_week_back_too(self) -> None:
+        """Out 19 days: 40% off the first week, 20% off the second, then the plan."""
+        repos, plan_repo = _harness()
+
+        result = _pause(repos, through="2026-06-07", client=_client())
+
+        assert result["first_week"]["reduce_percent"] == 40
+        assert result["first_week"]["window"] == {
+            "from": "2026-06-08",
+            "through": "2026-06-14",
+        }
+        first = _rows_between(plan_repo.rows, "2026-06-08", "2026-06-14")
+        second = _rows_between(plan_repo.rows, "2026-06-15", "2026-06-21")
+        assert any(
+            "Trimmed to 60% of plan this week in your first week back" in _intent(row)
+            for row in first
         )
+        assert any(
+            "Trimmed to 80% of plan this week in your second week back" in _intent(row)
+            for row in second
+        )
+        assert not any("first week back" in _intent(row) for row in second)
+        # Sessions already at their shortest keep the first week above 60 %.
+        assert _kept_share(first) < 0.75
+        assert _kept_share(second) == pytest.approx(0.8, abs=0.05)
+        later = [row for row in plan_repo.rows if str(row.date) > "2026-06-21"]
+        assert later
+        assert not any("week back" in _intent(row) for row in later)
+
+    def test_the_second_week_is_eased_from_fourteen_days_out(self) -> None:
+        repos, _ = _harness()
+        client = _client()
+
+        # _TODAY is the first day out: through 1 June is 13 days, 2 June 14.
+        shorter = _pause(repos, through="2026-06-01", confirm=False, client=client)
+        longer = _pause(repos, through="2026-06-02", confirm=False, client=client)
+
+        assert "second" not in shorter["caveats"][0]
+        assert "40% off plan and the second by 20%" in longer["caveats"][0]
+
+    def test_an_extended_break_counts_from_its_first_day(self) -> None:
+        """Out from 20 May; on the 26th the return moves to 8 June."""
+        repos, plan_repo = _harness()
+        client = _client()
+        _pause(repos, through="2026-05-31", client=client)
+
+        result = _pause(
+            repos, today=date(2026, 5, 26), through="2026-06-07", client=client
+        )
+
+        assert "the second by 20%" in result["caveats"][0]
+        second = _rows_between(plan_repo.rows, "2026-06-15", "2026-06-21")
+        assert any("in your second week back" in _intent(row) for row in second)
+
+    def test_a_break_extended_after_a_week_counts_from_its_first_day(self) -> None:
+        """Out from Wednesday 20 May; on 3 June the return moves to the 6th."""
+        repos, plan_repo = _harness()
+        client = _client()
+        _pause(repos, through="2026-06-02", client=client)
+
+        result = _pause(
+            repos, today=date(2026, 6, 3), through="2026-06-05", client=client
+        )
+
+        assert "the second by 20%" in result["caveats"][0]
+        second = _rows_between(plan_repo.rows, "2026-06-13", "2026-06-19")
+        assert any("in your second week back" in _intent(row) for row in second)
+
+    def test_weeks_a_directive_emptied_count_as_out(self) -> None:
+        """A later directive call starts a week on, the absence does not."""
+        repos, plan_repo = _harness()
+        back, next_week = date(2026, 6, 8), date(2026, 6, 1)
+        assert not eases_second_week(repos, back, next_week)
+
+        away = _rows_between(plan_repo.rows, "2026-05-25", "2026-06-07")
+        plan_repo.rows = [row for row in plan_repo.rows if row not in away]
+        assert eases_second_week(repos, back, next_week)
+
+    def test_a_rest_day_before_the_break_is_not_part_of_it(self) -> None:
+        """Out 13 days from a Tuesday whose Monday holds no session."""
+        repos, plan_repo = _harness()
+        tuesday = date(2026, 5, 26)
+        assert not _rows_between(plan_repo.rows, "2026-05-25", "2026-05-25")
+        assert not eases_second_week(repos, date(2026, 6, 8), tuesday)
+
+    def test_the_applied_card_speaks_of_the_plan_it_built(self) -> None:
+        """A plan stored without the second week's light flag gets it back."""
+        repos, plan_repo = _harness()
+        solve = json.loads(plan_repo._active.solve_result_json)
+        light = next(
+            week
+            for week in solve["macro_plan"]["weeks"]
+            if date.fromisoformat(solve["macro_plan"]["plan_start"])
+            + timedelta(weeks=week["week_index"])
+            == date(2026, 6, 22)
+        )
+        assert light["is_recovery"]
+        light["is_recovery"] = False
+        plan_repo._active.solve_result_json = json.dumps(solve)
+
+        result = _pause(
+            repos, today=date(2026, 6, 1), through="2026-06-14", client=_client()
+        )
+
+        week = _rows_between(plan_repo.rows, "2026-06-22", "2026-06-28")
+        assert week
+        assert not any("week back" in _intent(row) for row in week)
+        assert "second" not in result["caveats"][0]
+
+    def test_a_race_week_is_not_cut_as_the_second_week_back(self) -> None:
+        """The marathon on 8 November: its race week is short already."""
+        repos, plan_repo = _harness()
+
+        # Back on Monday 26 October; race week starts on 2 November.
+        result = _pause(
+            repos, today=date(2026, 10, 12), through="2026-10-25", client=_client()
+        )
+
+        assert result["first_week"]["sessions"]
+        race_week = _rows_between(plan_repo.rows, "2026-11-02", "2026-11-08")
+        assert race_week
+        assert not any("week back" in _intent(row) for row in race_week)
+        assert "second" not in result["caveats"][0]
+
+    def test_no_second_week_is_promised_after_the_plans_last(self) -> None:
+        repos, _ = _harness()
+        result = _pause(
+            repos,
+            today=date(2026, 10, 19),
+            through="2026-11-01",
+            confirm=False,
+            client=_client(),
+        )
+        assert result["resume_date"] == "2026-11-02"
+        assert "40% off plan. A recovery week" in result["caveats"][0]
+
+    def test_a_recovery_week_is_not_cut_again(self) -> None:
+        """Back on the Monday of a recovery week: it stays as the plan has it."""
+        repos, plan_repo = _harness()
+        client = _client()
+
+        result = _pause(repos, through="2026-05-24", client=client)
+
+        first_week = result["first_week"]
+        assert first_week["status"] == "empty"
+        assert first_week["sessions"] == []
+        assert first_week["push"] is None
+        assert first_week["totals"]["actual_percent"] == 0.0
+        assert first_week["message"] == (
+            "Nothing was trimmed in your first week back: it is a recovery week "
+            "already."
+        )
+        week = _rows_between(plan_repo.rows, "2026-05-25", "2026-05-31")
+        assert week
+        assert not any("week back" in _intent(row) for row in week)
+        assert "A recovery week stays as planned." in result["caveats"][0]
+
+    def test_only_the_days_after_the_recovery_week_are_cut(self) -> None:
+        """Back on the Thursday of a recovery week: the cut starts on Monday."""
+        repos, plan_repo = _harness()
+
+        result = _pause(repos, client=_client())
+
+        first_week = result["first_week"]
+        assert first_week["window"] == {"from": "2026-06-01", "through": "2026-06-03"}
+        assert first_week["sessions"]
+        assert all(s["date"] >= "2026-06-01" for s in first_week["sessions"])
+        rest = _rows_between(plan_repo.rows, _RESUME, "2026-05-31")
+        assert rest
+        assert not any("week back" in _intent(row) for row in rest)
 
     def test_a_pause_inside_the_current_week_replans_from_that_day(self) -> None:
         repos, plan_repo = _harness()
@@ -394,6 +576,27 @@ class TestRemoteFailures:
         assert "strip your pace and power targets" in result["first_week"]["message"]
         assert any("could not be trimmed" in caveat for caveat in result["caveats"])
         assert _dates(plan_repo.rows, "skipped") == list(_IN_WINDOW)
+
+    def test_a_refused_second_week_trim_is_reported(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        repos, _ = _harness()
+        plan_week = mod.plan_week_adjustment
+
+        def _refuse_the_second(**kwargs: object) -> object:
+            if kwargs["today"] == date(2026, 6, 15):
+                raise ValueError("Thresholds are unavailable.")
+            return plan_week(**kwargs)
+
+        monkeypatch.setattr(mod, "plan_week_adjustment", _refuse_the_second)
+
+        result = _pause(repos, through="2026-06-07", client=_client())
+
+        assert result["first_week"]["status"] == "ok"
+        assert (
+            "The plan was replanned, but the second week back could not be "
+            "trimmed: Thresholds are unavailable. It stands at full plan volume."
+        ) in result["caveats"]
 
     def test_without_a_client_every_remote_block_is_skipped(self) -> None:
         repos, plan_repo = _harness()

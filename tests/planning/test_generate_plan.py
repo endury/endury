@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, timedelta
+from functools import cache
 from unittest.mock import MagicMock
 
 import pytest
@@ -77,6 +79,7 @@ def _repos() -> MagicMock:
     repos = MagicMock()
     repos.intervals_client = _FakeIntervalsClient()
     repos.self_assessment.get_all.return_value = dict(SELF_REPORT)
+    repos.plan.get_active.return_value = None
     return repos
 
 
@@ -629,7 +632,9 @@ class TestRehearsalSkippedWarning:
         )
         # Below TRAIL_20K's 4.4 h hours-based threshold, so on its own
         # race_rehearsal_warning would also fire for this plan.
-        weekly_summary = [{"total_duration_minutes": 3.0 * 60.0}]
+        weekly_summary = [
+            {"total_duration_minutes": 180.0, "sport_duration": {"running": 180.0}}
+        ]
         assert (
             rehearsal_skipped_warning(result, goal, ambition)
             == REHEARSAL_SKIPPED_WARNING
@@ -673,6 +678,245 @@ class TestRehearsalSkippedWarning:
         warning = rehearsal_skipped_warning(result, goal, ambition)
         assert warning == REHEARSAL_SKIPPED_WARNING_MULTISPORT
         assert "running" not in warning.lower()
+
+
+def _ironman_athlete(hours: float) -> AthleteState:
+    """An athlete training ``hours`` a week in the split of the goal default."""
+    default = default_profile_for(GoalType.IRONMAN, AmbitionLevel.MODERATE)
+    total = sum(state.recent_weekly_hours for state in default.sports.values())
+    return AthleteState(
+        sports={
+            sport: replace(
+                state, recent_weekly_hours=state.recent_weekly_hours * hours / total
+            )
+            for sport, state in default.sports.items()
+        }
+    )
+
+
+@cache
+def _moderate_plan(
+    goal: GoalType, weeks: int, *, prior: int = 0, hours: float | None = None
+) -> tuple[PlanResult, list[dict], AthleteState]:
+    """Build what is left of a moderate plan after ``prior`` trained weeks.
+
+    Returns:
+        The plan, its booked hours by week, and the athlete.
+    """
+    start = date(2026, 9, 7)
+    athlete = default_profile_for(goal, AmbitionLevel.MODERATE)
+    if hours is not None:
+        athlete = AthleteState(
+            sports={SportType.RUNNING: SportState(recent_weekly_hours=hours)}
+        )
+    result = generate_plan(
+        PlanRequest(
+            goals=[RaceGoal(goal, start + timedelta(weeks=weeks, days=-1), "A")],
+            training_start=start + timedelta(weeks=prior),
+            ambition=AmbitionLevel.MODERATE,
+            athlete=athlete,
+            prior_training_weeks=prior,
+        )
+    )
+    summary = [
+        {
+            "total_duration_minutes": 60.0
+            * sum(s.target_hours for s in result.sessions if s.week == week.week),
+            "sport_duration": {},
+        }
+        for week in result.phase_plan.weeks
+    ]
+    return result, summary, athlete
+
+
+class TestWarningsOnALateReplan:
+    """The weeks left after the peak say nothing about the athlete's volume."""
+
+    @staticmethod
+    def _warnings(goal: GoalType, plan: tuple) -> str | None:
+        result, summary, athlete = plan
+        return collect_plan_warnings(
+            result, goal, summary, AmbitionLevel.MODERATE, athlete
+        )
+
+    @pytest.mark.parametrize("prior", [19, 21])
+    def test_a_rehearsal_behind_the_athlete_is_not_missed(self, prior: int) -> None:
+        """24 weeks, peak load in weeks 18, 19 and 21; the taper starts in 22."""
+        goal = GoalType.IRONMAN
+        plan = _moderate_plan(goal, 24, prior=prior)
+        result, summary, _athlete = plan
+        # What is left is under the peak hours a rehearsal needs.
+        weeks_left = len(result.phase_plan.weeks)
+        assert race_rehearsal_warning(goal, summary, weeks_left) is not None
+
+        assert rehearsal_skipped_warning(result, goal, AmbitionLevel.MODERATE) is None
+        assert self._warnings(goal, plan) is None
+
+    def test_a_peak_behind_the_athlete_says_nothing_about_key_sessions(self) -> None:
+        """14 weeks, peak load in weeks 11 and 12: before it the warning stands."""
+        goal = GoalType.RUNNING_HALF_MARATHON
+        before = _moderate_plan(goal, 14, prior=4, hours=1.5)
+        after = _moderate_plan(goal, 14, prior=12, hours=1.5)
+        assert self._warnings(goal, before) == KEY_SESSION_WARNING
+        assert self._warnings(goal, after) is None
+
+
+def test_a_tune_up_race_and_the_easier_week_after_it_count_as_light() -> None:
+    """Behind a replan they say no more about the level than a recovery week."""
+    start = date(2026, 3, 9)
+    race = start + timedelta(weeks=27)  # the Monday of a half's race week
+    light = generate_plan_module._easier_weeks(
+        [
+            RaceGoal(GoalType.IRONMAN, start + timedelta(weeks=36, days=-1), "A"),
+            RaceGoal(GoalType.HALF_IRONMAN, race + timedelta(days=6), "B"),
+        ],
+        training_start=start + timedelta(weeks=30),
+        ambition=AmbitionLevel.MODERATE,
+        prior_training_weeks=30,
+        horizon_join_weeks=0,
+    )
+    assert light is not None
+    recent = [race + timedelta(weeks=week) for week in range(-1, 3)]
+    assert [monday in light for monday in recent] == [False, True, True, False]
+
+
+class TestVolumeAbovePlanWarning:
+    """An athlete well above the plan's opening months is told so."""
+
+    @staticmethod
+    def _request(goal: str, race: str, **kwargs) -> GenerateRequest:
+        return GenerateRequest(
+            races=[RaceGoalModel(goal_type=goal, race_date=race)],
+            training_start="2026-03-09",
+            accept_experimental=True,
+            **kwargs,
+        )
+
+    @staticmethod
+    def _warning(hours: float, **plan_changes) -> str | None:
+        """The warning of the default 24-week Ironman plan for these hours."""
+        result, _summary, _athlete = _moderate_plan(GoalType.IRONMAN, 24)
+        return generate_plan_module.volume_above_plan_warning(
+            replace(result, phase_plan=replace(result.phase_plan, **plan_changes)),
+            GoalType.IRONMAN,
+            _ironman_athlete(hours),
+        )
+
+    def test_a_high_volume_ironman_request_names_both_hours(self, monkeypatch) -> None:
+        _patch_resolved(monkeypatch, _ironman_athlete(12.0))
+        request = self._request("ironman", "2026-08-23")  # 24 weeks
+        result = run_generate(request, repos=_repos(), progress=_progress)
+        assert result.warning == (
+            "You train about 12 hours a week, and the next three months of this "
+            "plan average about 9. The plan is written for less training than you "
+            "do now, so expect the early weeks to feel easy, and your fitness may "
+            "drop below where it is now in those months."
+        )
+        assert result.warning in result.coach_brief
+
+    def test_a_running_goal_names_running(self) -> None:
+        """The hours are the runs alone: the athlete may ride and swim too."""
+        goal = GoalType.RUNNING_HALF_MARATHON
+        result, _summary, athlete = _moderate_plan(goal, 16, hours=5.0)
+        assert generate_plan_module.volume_above_plan_warning(
+            result, goal, athlete
+        ) == (
+            "You run about 5 hours a week, and the next three months of this plan "
+            "average about 3. The plan is written for less running than you do "
+            "now, so expect the early weeks to feel easy, and your fitness may "
+            "drop below where it is now in those months."
+        )
+
+    def test_the_volume_the_plan_is_written_for_is_not_warned(
+        self, monkeypatch
+    ) -> None:
+        _patch_resolved(monkeypatch, _ironman_athlete(8.0))
+        # Three weeks away: the hours missing there are not a light plan.
+        request = self._request(
+            "ironman",
+            "2026-08-23",
+            directives={"unavailable": [["2026-03-30", "2026-04-19"]]},
+        )
+        result = run_generate(request, repos=_repos(), progress=_progress)
+        assert result.status == "ok"
+        assert result.warning is None
+
+    @pytest.mark.parametrize(("hours", "regained"), [(12.0, True), (16.0, False)])
+    def test_the_drop_it_tells_of_is_in_the_projection(
+        self, monkeypatch, hours: float, regained: bool
+    ) -> None:
+        """Whether the plan wins it back later depends on the athlete's hours."""
+        _patch_resolved(monkeypatch, _ironman_athlete(hours))
+        request = self._request("ironman", "2026-08-23")
+        result = run_generate(request, repos=_repos(), progress=_progress)
+        by_sport = result.projections["ctl_by_sport"].values()
+        fitness = [sum(day) for day in zip(*by_sport, strict=True)]
+        assert min(fitness[:84]) < fitness[0]
+        assert (max(fitness[84:]) > fitness[0]) is regained
+
+    @pytest.mark.parametrize(
+        ("cap", "warned"), [(7.0, False), (11.5, True), (12.0, True)]
+    )
+    def test_hours_the_athlete_capped_are_not_a_light_plan(
+        self, monkeypatch, cap: float, warned: bool
+    ) -> None:
+        """Only a plan that comes near the cap is the size they asked for."""
+        _patch_resolved(monkeypatch, _ironman_athlete(12.0))
+        request = self._request("ironman", "2026-08-23", weekly_hours_cap=cap)
+        result = run_generate(request, repos=_repos(), progress=_progress)
+        assert ("You train about" in (result.warning or "")) is warned
+
+    def test_a_replan_never_shows_it(self) -> None:
+        """There the recent hours are the plan's own load weeks."""
+        result, _summary, _athlete = _moderate_plan(GoalType.IRONMAN, 24)
+        assert self._warning(12.0) is not None
+        assert self._warning(12.0, prior_weeks=(result.phase_plan.weeks[0],)) is None
+
+    def test_a_plan_whose_taper_reaches_the_opening_weeks_is_silent(self) -> None:
+        result, _summary, _athlete = _moderate_plan(GoalType.IRONMAN, 24)
+        weeks = result.phase_plan.weeks
+        assert self._warning(12.0, weeks=weeks[:16]) is not None
+        assert self._warning(12.0, weeks=weeks[:15]) is None
+
+    def test_hours_that_read_the_same_are_not_contrasted(self) -> None:
+        """5.4 against 4.6 h would read "about 5 hours ... about 5"."""
+        result, _summary, _athlete = _moderate_plan(GoalType.IRONMAN, 24)
+        sessions = [
+            replace(session, target_hours=4.6)
+            for session in result.sessions[:12]
+            if session.optional_reason is None
+        ]
+        light = replace(
+            result,
+            sessions=[replace(s, week=i) for i, s in enumerate(sessions)],
+        )
+        warning = generate_plan_module.volume_above_plan_warning
+        assert len(sessions) == 12
+        assert warning(light, GoalType.IRONMAN, _ironman_athlete(5.4)) is None
+        assert warning(light, GoalType.IRONMAN, _ironman_athlete(6.0)) is not None
+
+    def test_optional_sessions_do_not_fill_the_plan(self) -> None:
+        """The plan matches 8 hours only while its sessions are booked ones."""
+        result, _summary, athlete = _moderate_plan(GoalType.IRONMAN, 24)
+        warning = generate_plan_module.volume_above_plan_warning
+        rides_optional = [
+            replace(s, optional_reason="optional")
+            if s.sport == SportType.CYCLING
+            else s
+            for s in result.sessions
+        ]
+        assert warning(result, GoalType.IRONMAN, athlete) is None
+        optional = replace(result, sessions=rides_optional)
+        assert warning(optional, GoalType.IRONMAN, athlete) is not None
+
+    def test_a_maintenance_block_is_silent(self) -> None:
+        result, _summary, _athlete = _moderate_plan(GoalType.IRONMAN, 24)
+        assert (
+            generate_plan_module.volume_above_plan_warning(
+                result, GoalType.TRIATHLON_MAINTENANCE, _ironman_athlete(12.0)
+            )
+            is None
+        )
 
 
 class TestShortHorizonJoin:

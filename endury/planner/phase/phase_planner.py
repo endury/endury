@@ -493,36 +493,21 @@ def validate_phase_plan(
             # The final LOAD run before taper/race is exempt from the cadence
             # cap (rule 7 suppresses recovery placement within
             # TAPER_SUPPRESSION_WEEKS of taper, and taper itself serves as
-            # recovery).  Two shapes of exemption:
-            #   (a) LOAD run terminates directly at TAPER/RACE.
-            #   (b) LOAD run terminates at a RECOVERY week that is itself
-            #       immediately followed by TAPER/RACE — this is the PEAK-
-            #       phase deload the stamper inserts on short plans where
-            #       suppression prevented an earlier cadence break.
-            end_week = start + length - 1
-            next_week = end_week + 1
-            terminates_at_taper_adjacent = False
-            if next_week < len(weeks):
-                nw_mode = weeks[next_week].mode
-                if nw_mode in (WeekMode.TAPER, WeekMode.RACE):
-                    terminates_at_taper_adjacent = True
-                elif nw_mode == WeekMode.RECOVERY:
-                    after_rec = next_week + 1
-                    if after_rec < len(weeks) and weeks[after_rec].mode in (
-                        WeekMode.TAPER,
-                        WeekMode.RACE,
-                    ):
-                        terminates_at_taper_adjacent = True
-            if not terminates_at_taper_adjacent:
+            # recovery).
+            next_week = start + length
+            if next_week == len(weeks) or weeks[next_week].mode not in (
+                WeekMode.TAPER,
+                WeekMode.RACE,
+            ):
                 errors.append(
                     f"Week {start + length - 1}: {length} consecutive LOAD "
                     f"weeks (max {recovery_cadence})"
                 )
 
     # 7. No RECOVERY within the suppression window of the A-goal taper
-    #    (R-PHASE-015): three weeks with PEAK exempt before a three-week
-    #    taper, two weeks with no exemption before a shorter one. Only the
-    #    A-goal taper counts, not a B race week.
+    #    (R-PHASE-015): three weeks before a three-week taper, with PEAK
+    #    exempt up to its last week, two weeks with no exemption before a
+    #    shorter one. Only the A-goal taper counts, not a B race week.
     first_a_taper, window, peak_exempt = _taper_suppression(weeks)
     if first_a_taper is not None:
         errors.extend(
@@ -530,9 +515,11 @@ def validate_phase_plan(
             f"(week {first_a_taper})"
             for w in weeks
             if w.mode == WeekMode.RECOVERY
-            and not (peak_exempt and w.phase == PhaseType.PEAK)
             and w.week < first_a_taper
             and first_a_taper - w.week <= window
+            and not (
+                peak_exempt and w.phase == PhaseType.PEAK and w.week < first_a_taper - 1
+            )
         )
 
     # 8. RACE_RECOVERY directly follows a B/C race week (R-PHASE-010).
@@ -946,10 +933,10 @@ def _taper_suppression(
 
     R-PHASE-015: a taper of ``LONG_TAPER_WEEKS`` or more keeps
     ``TAPER_SUPPRESSION_WEEKS`` and exempts PEAK, whose load demands a
-    deload the taper then adds to; a shorter taper takes
-    ``SHORT_TAPER_SUPPRESSION_WEEKS`` with no exemption, so the last load
-    block holds two or three weeks and no recovery week sits beside the one
-    taper week.
+    deload the taper then adds to, up to its last week, which stays LOAD; a
+    shorter taper takes ``SHORT_TAPER_SUPPRESSION_WEEKS`` with no exemption,
+    so the last load block holds two or three weeks. Neither leaves a
+    recovery week beside the taper.
 
     Args:
         weeks: The plan's weeks, mutable or final.
@@ -999,13 +986,20 @@ def _stamp_recovery_weeks(
         consecutive_load += 1
         # Before a short taper the last week the window allows takes the
         # recovery early when the block would otherwise run past the cadence
-        # into the window (five load weeks before a two-week taper).
-        pulled_forward = (
-            first_a_taper is not None
-            and not peak_exempt
-            and first_a_taper - w.week == window + 1
-            and consecutive_load + window > recovery_cadence
-        )
+        # into the window (five load weeks before a two-week taper). Before a
+        # three-week taper the recovery the cadence would put in the peak's
+        # last week comes a week early, so a load week leads into the taper.
+        if first_a_taper is None:
+            pulled_forward = False
+        elif peak_exempt:
+            pulled_forward = (
+                first_a_taper - w.week == 2 and consecutive_load + 1 == recovery_cadence
+            )
+        else:
+            pulled_forward = (
+                first_a_taper - w.week == window + 1
+                and consecutive_load + window > recovery_cadence
+            )
         if consecutive_load >= recovery_cadence or pulled_forward:
             # Suppress near taper. Before a three-week taper PEAK is exempt:
             # its load demands a deload and the taper adds to it. Before a

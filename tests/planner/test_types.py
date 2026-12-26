@@ -58,7 +58,7 @@ class TestEnumCompleteness:
         assert len(ActivityFamily) == 7
 
     def test_activity_key_count(self) -> None:
-        assert len(ActivityKey) == 61
+        assert len(ActivityKey) == 63
 
     def test_all_enum_values_are_lowercase(self) -> None:
         all_enums = [
@@ -80,9 +80,9 @@ class TestEnumCompleteness:
                 )
 
     def test_activity_key_run_prefix(self) -> None:
-        # 28 workouts + 1 test protocol (run_threshold_test)
+        # 29 workouts + 1 test protocol (run_threshold_test)
         run_keys = [k for k in ActivityKey if k.value.startswith("run_")]
-        assert len(run_keys) == 29
+        assert len(run_keys) == 30
 
     def test_activity_key_bike_prefix(self) -> None:
         # 17 workouts + 1 test protocol (bike_ftp_test)
@@ -90,9 +90,9 @@ class TestEnumCompleteness:
         assert len(bike_keys) == 19
 
     def test_activity_key_swim_prefix(self) -> None:
-        # 12 workouts + 1 test protocol (swim_css_test)
+        # 13 workouts + 1 test protocol (swim_css_test)
         swim_keys = [k for k in ActivityKey if k.value.startswith("swim_")]
-        assert len(swim_keys) == 13
+        assert len(swim_keys) == 14
 
     def test_activity_key_test_protocols(self) -> None:
         assert ActivityKey.RUN_THRESHOLD_TEST in ActivityKey

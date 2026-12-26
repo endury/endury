@@ -248,10 +248,12 @@ def test_saturday_race_evicts_end_to_end() -> None:
 
 
 def test_half_right_before_the_ironman_peak_keeps_the_big_weekends() -> None:
-    """The week after the half has no hard run or ride; the peak keeps two long runs.
+    """The week after the half has no hard run or ride; the peak keeps its long runs.
 
     The menu's windows count the weeks of the peak, so an easier week left on
-    the peak's menus would take the first long-run weekend (R-PHASE-010).
+    the peak's menus would take the first long-run weekend (R-PHASE-010). The
+    peak keeps both of its big weekends, then the last long run on its last
+    load weekend.
     """
     plan, sessions, _ = _run(
         [
@@ -270,15 +272,19 @@ def test_half_right_before_the_ironman_peak_keeps_the_big_weekends() -> None:
         and get_activity(s.activity_key).hardness.is_hard_physiologically
     ]
 
-    peak = {w.week for w in plan.weeks if w.phase == PhaseType.PEAK}
+    peak = [w for w in plan.weeks if w.phase == PhaseType.PEAK]
     long_runs = {
-        s.week
-        for s in sessions
-        if s.week in peak
+        s.week: round(s.target_hours * 60)
+        for s in sorted(sessions, key=lambda s: s.week)
+        if s.week in {w.week for w in peak}
         and s.sport == SportType.RUNNING
         and get_activity(s.activity_key).family == ActivityFamily.LONG
     }
-    assert len(long_runs) == 2
+    *big, last = long_runs.values()
+    assert len(big) == 2
+    assert all(150 <= minutes <= 155 for minutes in big)
+    assert 105 <= last <= 120
+    assert max(long_runs) == max(w.week for w in peak if w.mode == WeekMode.LOAD)
 
 
 def test_sprint_basic_keeps_neuromuscular_run_work() -> None:

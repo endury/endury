@@ -9,8 +9,9 @@ has to repeat a constraint.
 
 An applied card persists the directives, replans from next Monday, and —
 for a future ``resume_date`` — cuts the seven days from it through
-:func:`~endury.planning.pause_training.trim_first_week`, the same first
-week back ``pause_training`` builds. A refused replan puts the stored
+:func:`~endury.planning.pause_training.trim_first_week`, and the seven after
+them by less when it leaves two weeks or more out: the return
+``pause_training`` builds. A refused replan puts the stored
 request back: the plan and its directives never diverge.
 """
 
@@ -26,7 +27,13 @@ from endury.coach.tools._errors import tool_error_response
 from endury.coach.tools.registry import coach_tool
 from endury.common import clock
 from endury.intervals.client import IntervalsClient
-from endury.planning.pause_training import FIRST_WEEK_REDUCE_PERCENT, trim_first_week
+from endury.planning.pause_training import (
+    FIRST_WEEK_REDUCE_PERCENT,
+    SECOND_WEEK_REDUCE_PERCENT,
+    eases_second_week,
+    trim_first_week,
+    trim_second_week,
+)
 from endury.planning.plan_directives import (
     PlanDirectives,
     apply_directives,
@@ -57,7 +64,7 @@ _CURRENT_WEEK_CAVEAT = (
 #: Relayed when the first week back could not be cut — same wording, and the
 #: same "the replan still stands" reading, as ``pause_training``'s own.
 _TRIM_FAILED = (
-    "The plan was replanned, but the first week back could not be trimmed: "
+    "The plan was replanned, but the {week} week back could not be trimmed: "
     "{message} It stands at full plan volume."
 )
 
@@ -165,12 +172,12 @@ def _trim_week_back(
     return trim_first_week(repos=repos, resume=parsed.resume_date, client=client)
 
 
-def _trim_caveats(block: dict[str, Any] | None) -> list[str]:
+def _trim_caveats(block: dict[str, Any] | None, week: str = "first") -> list[str]:
     """Relay the trim: its own refusal, its message, or a failed push."""
     if block is None:
         return []
     if block["status"] == "error":
-        return [_TRIM_FAILED.format(message=block["message"])]
+        return [_TRIM_FAILED.format(week=week, message=block["message"])]
     caveats = [str(block["message"])]
     push = block["push"]
     if push is not None and push["status"] != "ok":
@@ -219,8 +226,9 @@ def make_plan_directive_tools(
 
         A directive is something you know that the planner does not:
         resume_date (sessions before it are dropped, e.g. "back from injury
-        on the 12th", and the seven days from it come back off plan — the
-        same first week back pause_training builds), suppress_tests_until
+        on the 12th", and the seven days from it come back off plan, the
+        seven after them too when it leaves two weeks or more out — the
+        same return pause_training builds), suppress_tests_until
         (fitness-test sessions before it are dropped — never schedule a
         threshold test in an illness-return week), unavailable (inclusive
         date ranges dropped outright, e.g. a work trip), and
@@ -339,11 +347,16 @@ def make_plan_directive_tools(
                     )
                 if parsed is not None and parsed.resume_date is not None:
                     if parsed.resume_date >= cutoff:
+                        second_week = (
+                            f" and the seven after them {SECOND_WEEK_REDUCE_PERCENT}%"
+                            if eases_second_week(_repos, parsed.resume_date, cutoff)
+                            else ""
+                        )
                         caveats.append(
                             "The seven days from "
                             f"{parsed.resume_date.isoformat()} come back "
-                            f"{FIRST_WEEK_REDUCE_PERCENT}% off plan — the same "
-                            "first week back pause_training builds."
+                            f"{FIRST_WEEK_REDUCE_PERCENT}% off plan{second_week}. A "
+                            "recovery week stays as planned."
                         )
                     else:
                         caveats.append(
@@ -396,6 +409,15 @@ def make_plan_directive_tools(
                 return json.dumps({"status": "error", "message": str(exc)})
 
             first_week = _trim_week_back(_repos, parsed, cutoff, _client)
+            caveats = [_CURRENT_WEEK_CAVEAT, *_trim_caveats(first_week)]
+            resume = parsed.resume_date if parsed is not None else None
+            if (
+                resume is not None
+                and resume >= cutoff
+                and eases_second_week(_repos, resume, cutoff)
+            ):
+                second = trim_second_week(repos=_repos, resume=resume, client=_client)
+                caveats += _trim_caveats(second, "second")
             return json.dumps(
                 {
                     "status": result["status"],
@@ -404,7 +426,7 @@ def make_plan_directive_tools(
                     "push": result["push"],
                     "directives": merged,
                     "first_week": first_week,
-                    "caveats": [_CURRENT_WEEK_CAVEAT, *_trim_caveats(first_week)],
+                    "caveats": caveats,
                 },
                 indent=2,
             )

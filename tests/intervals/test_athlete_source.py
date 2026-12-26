@@ -177,6 +177,78 @@ class TestMeasuredHistory:
         assert set(state.athlete.sports) == {SportType.RUNNING}
 
 
+class TestReplanReading:
+    """On a replan the hours are the athlete's level, not the plan's light weeks."""
+
+    @staticmethod
+    def _hours(
+        weeks: list[float], light: set[int] | None, *, current: float = 0.0
+    ) -> float:
+        """Read six complete weeks and what is done of the current one.
+
+        ``light`` holds the indices of the weeks the plan made easier (6 is the
+        current week); ``None`` is an athlete without a plan behind them.
+        """
+        acts = _weekly_runs(weeks)
+        if current:
+            acts.append(_act(date(2026, 8, 3), seconds=int(current * 3600)))
+        easier = (
+            None
+            if light is None
+            else frozenset(WINDOW_START + timedelta(weeks=index) for index in light)
+        )
+        state = resolve_from_intervals(
+            FakeClient(acts, ALL_SETTINGS), TODAY, MARATHON, easier_weeks=easier
+        )
+        return state.athlete.sports[SportType.RUNNING].recent_weekly_hours
+
+    def test_the_plans_light_weeks_are_skipped(self) -> None:
+        weeks = [5.0, 8.0, 9.0, 10.0, 6.0, 11.0]
+        assert self._hours(weeks, None) == 8.5
+        # The last three load weeks: 9, 10 and 11 h.
+        assert self._hours(weeks, {0, 4}) == 10.0
+
+    def test_a_load_week_under_the_one_before_does_not_lower_the_level(self) -> None:
+        # The last three load weeks (11, 10 and 12 h) hold it: the ones around
+        # them read 10 h, with a current week barely begun or with all five.
+        assert self._hours([8.0, 9.0, 11.0, 10.0, 6.0, 12.0], {4}) == 11.0
+
+    def test_two_missed_weeks_do_not_erase_the_level(self) -> None:
+        weeks = [9.0, 10.0, 11.0, 5.0, 0.0, 0.0]
+        # Two of the last three load weeks are empty; every load week counts.
+        assert self._hours(weeks, {3}) == 9.0
+
+    def test_a_month_off_is_read_as_lost_fitness(self) -> None:
+        """A missed recovery week and an unfinished one make it four weeks off."""
+        weeks = [11.0, 12.0, 13.0, 0.0, 0.0, 0.0]
+        assert self._hours(weeks, {3}) == 5.5
+        # A first easy outing does not undo the break.
+        assert self._hours(weeks, {3}, current=1.0) == 5.5
+        assert self._hours([11.0, 12.0, 13.0, 7.0, 0.0, 0.0], {3}) == 11.0
+
+    def test_the_current_week_counts_only_when_it_raises_the_reading(self) -> None:
+        weeks = [8.0, 9.0, 10.0, 11.0, 6.0, 12.0]
+        assert self._hours(weeks, {4}) == 11.0
+        assert self._hours(weeks, {4}, current=13.0) == 12.0
+        assert self._hours(weeks, {4}, current=2.0) == 11.0
+
+    def test_a_light_current_week_is_skipped_too(self) -> None:
+        weeks = [8.0, 9.0, 10.0, 11.0, 6.0, 12.0]
+        assert self._hours(weeks, {4, 6}, current=13.0) == 11.0
+
+    def test_the_reading_never_falls_below_the_plain_median(self) -> None:
+        # Big race weeks on the plan's timeline, small load weeks after them.
+        assert self._hours([12.0, 12.0, 12.0, 6.0, 6.0, 6.0], {0, 1, 2}) == 9.0
+
+    def test_a_window_of_light_weeks_alone_reads_as_before(self) -> None:
+        weeks = [3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
+        assert self._hours(weeks, set(range(7)), current=20.0) == 5.5
+
+    def test_without_a_plan_behind_the_athlete_nothing_changes(self) -> None:
+        weeks = [3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
+        assert self._hours(weeks, None, current=20.0) == 5.5
+
+
 class TestMeasurementGates:
     """The global activity-count gate and the per-sport median gate."""
 

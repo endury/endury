@@ -465,6 +465,7 @@ def generate_session_menu(
     capacity: CapacityProjection | None = None,
     swim_css_sec_per_100m: float | None = None,
     weekly_hours_cap: float | None = None,
+    trained_weekly_hours: float = 0.0,
 ) -> list[PlacedSession]:
     """Generate a complete session prescription for every week in the plan.
 
@@ -489,6 +490,9 @@ def generate_session_menu(
             back to ``DEFAULT_SWIM_CSS_SEC_PER_100M`` when ``None``.
         weekly_hours_cap: The athlete's soft weekly-hours cap, or ``None``.
             A long session's minimum rises only within it (R-SESS-013).
+        trained_weekly_hours: On a replan, the weekly hours the athlete
+            trains, else 0: the taper and race weeks measure the peak
+            behind them too (R-SESS-036/038).
 
     Returns:
         List of ``PlacedSession`` for every session in every week.
@@ -753,7 +757,12 @@ def generate_session_menu(
                         else float(_PROGRESSIVE_FLOOR.get(spec.sport, 60))
                     )
                 step_cap = float("inf")
-                if nominal > prev_dur:
+                # A non-progressive swim takes its place in its authored
+                # range: a step from the 30-minute floor ends below every
+                # swim's menu minimum, which would pin it there all phase.
+                if nominal > prev_dur and (
+                    spec.progressive or spec.sport != SportType.SWIMMING
+                ):
                     step_cap = prev_dur + max(
                         prev_dur * MAX_DURATION_STEP_FRACTION,
                         _STEP_FLOOR_MIN.get(spec.sport, 10),
@@ -1011,7 +1020,29 @@ def generate_session_menu(
                         and e[5] not in _TEST_KEYS
                     ]
                     if candidates:
-                        worst_c, _ = max(candidates, key=lambda el: el[1])
+                        # A taper measured on the trained hours keeps its long
+                        # sessions, so an easy one makes the room, the week's
+                        # longest of its sport only when no other can
+                        # (R-SESS-038).
+                        shorter = [
+                            e
+                            for e in entries
+                            if get_activity(e[5]).family == ActivityFamily.EASY
+                            and not e[0].key
+                            and e[0].eases is None
+                            and any(
+                                o[0].sport == e[0].sport and o[1] > e[1]
+                                for o in entries
+                            )
+                        ]
+                        worst_c = (
+                            _worst_offender(
+                                candidates, shorter or entries, keep_quality=True
+                            )
+                            if mode == WeekMode.TAPER
+                            and 0.0 < peak_load <= trained_weekly_hours
+                            else max(candidates, key=lambda el: el[1])[0]
+                        )
                         entries, optional, pinned = _give_way(
                             worst_c, entries, optional, pinned, mode
                         )
@@ -1157,7 +1188,7 @@ def generate_session_menu(
         week_hours = min(sum(p.target_hours for p in result[week_start:]), budget)
         if mode == WeekMode.LOAD:
             # The solver books a load week at its targets, up to its budget.
-            peak_load = max(peak_load, week_hours)
+            peak_load = max(peak_load, week_hours, trained_weekly_hours)
             last_taper = math.inf
             taper_longest = {}
         elif mode == WeekMode.TAPER:

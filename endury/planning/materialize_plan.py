@@ -9,6 +9,7 @@ workout, and the existing session serializer produces the wire payload.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import date, timedelta
 from typing import Any
 
@@ -18,12 +19,12 @@ from endury.planner.activity.materialize import (
     activity_brief,
     activity_display_name,
     assignment_target_tss,
-    workout_total_meters,
 )
 from endury.planner.activity.sets import set_occurrences, with_set
 from endury.planner.activity.steps import session_coaching_notes
 from endury.planner.foundations.types import (
     ActivityFamily,
+    ActivityKey,
     PlacedSession,
     SessionOrigin,
     WeekMode,
@@ -70,12 +71,18 @@ def drop_past(
 def materialize_sessions(
     result: PlanResult,
     resolver: ResolverProtocol | None,
+    before: Mapping[ActivityKey, int] | None = None,
+    first_day: date = date.min,
 ) -> list[SerializedSessionPayload]:
     """Materialize every assigned session of a plan into API payloads.
 
     Args:
         result: Pipeline output (phase plan, sized sessions, assignments).
         resolver: Athlete threshold resolver (``None`` → registry defaults).
+        before: How many sessions of each type the weeks behind a replan
+            held, so a recurring type goes on with its next set.
+        first_day: The day a mid-week replan resumes on (see
+            ``compose_why_details``).
 
     Returns:
         Serialized sessions ordered by date then slot_id.
@@ -86,12 +93,9 @@ def materialize_sessions(
     goal = result.phase_plan.a_goal.goal_type
     ordered = sorted(result.assignments, key=lambda a: (a.date.isoformat(), a.slot_id))
 
-    # First pass: build every workout, so the why-composer can read the
-    # whole plan's realized durations before any payload is serialized. A
-    # session type that recurs rotates through its sets.
+    # A session type that recurs rotates through its sets.
     built: dict[str, tuple[Any, Any, float, float]] = {}
-    materialized: dict[str, tuple[float, float]] = {}
-    occurrences = set_occurrences(ordered)
+    occurrences = set_occurrences(ordered, before)
     for assignment in ordered:
         activity = with_set(
             get_activity(assignment.activity_key), occurrences[assignment.slot_id]
@@ -99,11 +103,9 @@ def materialize_sessions(
         target_tss = assignment_target_tss(activity, assignment.target_hours, resolver)
         workout = activity.build(target_tss, resolver=resolver)
         duration_min = activity.duration_minutes_exact(target_tss, resolver=resolver)
-        meters = workout_total_meters(workout.steps)
         built[assignment.slot_id] = (activity, workout, target_tss, duration_min)
-        materialized[assignment.slot_id] = (duration_min, meters)
 
-    why_details = compose_why_details(result, materialized)
+    why_details = compose_why_details(result, first_day)
 
     payloads: list[SerializedSessionPayload] = []
     for assignment in ordered:

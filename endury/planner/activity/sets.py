@@ -4,13 +4,14 @@ An interval card turns a session's length into one structure, so a threshold
 ride of the same length is always the same set. ``SET_SCHEMES`` gives a card
 alternative rep envelopes, and :func:`with_set` returns the card for the
 n-th time its session type appears in a plan: today's set first, then each
-alternative in turn. An alternative keeps the card's intensities and changes
+alternative in turn, and over again (a ladder stays on its last set instead:
+``_LADDERS``). An alternative keeps the card's intensities and changes
 only reps, rep length and recovery, with recovery scaled to the reps so a
 session keeps its length and close to its load. A continuous card has no
 reps to change, so its alternatives name an interval ``shape`` and are built
 as that card under the same session type: the tempo ride's and the tempo
 runs' single block alternates with blocks at the same intensity. A
-progression run varies its number of steps.
+progression run varies its number of steps, and the drill swim its drill.
 
 Only the cards a plan materializes read this (``endury.planning.materialize_plan``
 and the benchmark's export). The planner sizes every session on the card's
@@ -47,7 +48,7 @@ _RUN_TEMPO = {
     "warmup_min": 10.0,
     "cooldown_min": 10.0,
     "if_warmup": 0.65,
-    "if_cooldown": 0.55,
+    "if_cooldown": 0.65,
     "if_rest": 0.70,
     "rest_rpe": 3,
     "threshold_tss_per_hour": RUNNING_THRESHOLD_TSS_PER_HOUR,
@@ -111,7 +112,7 @@ SET_SCHEMES: Mapping[ActivityKey, tuple[Mapping[str, Any], ...]] = {
     # The same for the steady aerobic tempo run: 2-3 x 11-20 min, 3-6 x 7-8.
     ActivityKey.RUN_AEROBIC_TEMPO: (
         _blocks(
-            {**_RUN_TEMPO, "if_work": 0.90, "work_rpe": 5},
+            {**_RUN_TEMPO, "if_work": 0.90, "work_rpe": 5, "if_cooldown": 0.55},
             rep_count_min=1,
             rep_count_max=5,
             rep_work_min=0.5,
@@ -120,7 +121,7 @@ SET_SCHEMES: Mapping[ActivityKey, tuple[Mapping[str, Any], ...]] = {
             rep_rest_max=2.0,
         ),
         _blocks(
-            {**_RUN_TEMPO, "if_work": 0.90, "work_rpe": 5},
+            {**_RUN_TEMPO, "if_work": 0.90, "work_rpe": 5, "if_cooldown": 0.55},
             rep_count_min=1,
             rep_count_max=10,
             rep_work_min=0.5,
@@ -137,6 +138,11 @@ SET_SCHEMES: Mapping[ActivityKey, tuple[Mapping[str, Any], ...]] = {
     # Easy then race effort in three steps first, then two (the second half
     # at race effort), then four.
     ActivityKey.RUN_LONG_PROGRESSION: (
+        {"progression_steps": 2},
+        {"progression_steps": 4},
+    ),
+    # The same steps, up to full-distance race pace.
+    ActivityKey.RUN_LONG_IM_PROGRESSION: (
         {"progression_steps": 2},
         {"progression_steps": 4},
     ),
@@ -176,8 +182,41 @@ SET_SCHEMES: Mapping[ActivityKey, tuple[Mapping[str, Any], ...]] = {
             "rep_rest_max": 5.0,
         },
     ),
-    # 3-4 x 18-20 min first, then 1-3 x 25-30 min, then 2-6 x 10-13 min.
+    # 3-4 x 18-20 min first, then 3-6 x 10-13 min, then up to three blocks of
+    # 20-24, 22-26 and 25-30 min: in this order the work of the Ironman's long
+    # ride grows from one ride to the next (59, 61, 67, 72, 81 min at 255 min).
+    # A ladder (``_LADDERS``): a build holds up to eight of these rides.
+    # The second set has three reps at least, on the rest line of 15-37 min
+    # for 10-13 min drawn on to 9.25 min: two reps held less work than the
+    # first set on a ride under 135 min (25 after 31 min in a maintenance block).
+    # 9.25 and 9.5 min keep that line's slope bit for bit, which leaves the
+    # cards from 135 min up as they were at every whole minute, and reach
+    # down to 91 min, the shortest booking.
     ActivityKey.BIKE_LONG_SWEET_SPOT: (
+        {
+            "rep_count_min": 3,
+            "rep_count_max": 6,
+            "rep_work_min": 9.25,
+            "rep_work_max": 13.0,
+            "rep_rest_min": 9.5,
+            "rep_rest_max": 37.0,
+        },
+        {
+            "rep_count_min": 1,
+            "rep_count_max": 3,
+            "rep_work_min": 20.0,
+            "rep_work_max": 24.0,
+            "rep_rest_min": 28.0,
+            "rep_rest_max": 70.0,
+        },
+        {
+            "rep_count_min": 1,
+            "rep_count_max": 3,
+            "rep_work_min": 22.0,
+            "rep_work_max": 26.0,
+            "rep_rest_min": 30.0,
+            "rep_rest_max": 68.0,
+        },
         {
             "rep_count_min": 1,
             "rep_count_max": 3,
@@ -185,14 +224,6 @@ SET_SCHEMES: Mapping[ActivityKey, tuple[Mapping[str, Any], ...]] = {
             "rep_work_max": 30.0,
             "rep_rest_min": 30.0,
             "rep_rest_max": 70.0,
-        },
-        {
-            "rep_count_min": 2,
-            "rep_count_max": 6,
-            "rep_work_min": 10.0,
-            "rep_work_max": 13.0,
-            "rep_rest_min": 15.0,
-            "rep_rest_max": 37.0,
         },
     ),
     # 4-6 x 3 min of fast pedalling first, then 6-12 x 1 min spin-ups.
@@ -263,6 +294,34 @@ SET_SCHEMES: Mapping[ActivityKey, tuple[Mapping[str, Any], ...]] = {
             "rep_rest_min": 3.5,
         },
     ),
+    # The four drills on one card first, then one focus a session: body line,
+    # catch, then timing and recovery. The metres stay.
+    ActivityKey.SWIM_DRILL: (
+        {
+            "drill_description": (
+                "Side-kick switch drill for your body line: freestyle 6-3-6, six "
+                "kicks on each side with the lower arm extended, then three "
+                "strokes to change sides. Look straight down and keep your hips "
+                "at the surface. Focus on the cue, not pace."
+            ),
+        },
+        {
+            "drill_description": (
+                "Single-arm drill for your catch: freestyle, the other arm at "
+                "your side. Tip the fingers down first, then press the water "
+                "back past your hip. Change arms every 25 m. Focus on the cue, "
+                "not pace."
+            ),
+        },
+        {
+            "drill_description": (
+                "Catch-up and fingertip-drag drill for your timing: freestyle "
+                "catch-up for the first 25 m, the front hand waiting until the "
+                "other touches it, then fingertip drag, fingers brushing the "
+                "water, elbow high. Focus on the cue, not pace."
+            ),
+        },
+    ),
     # 200 m repeats first, then 100s on short rest, then 250-400s.
     ActivityKey.SWIM_CSS: (
         {
@@ -304,6 +363,13 @@ SET_SCHEMES: Mapping[ActivityKey, tuple[Mapping[str, Any], ...]] = {
 }
 
 
+#: Session types whose sets are ordered by their work at the Ironman's ride
+#: length (a shorter ride's first set can hold more than its second): a plan
+#: that has had the last one stays on it, so the work does not fall back to
+#: the first.
+_LADDERS = frozenset({ActivityKey.BIKE_LONG_SWEET_SPOT})
+
+
 def with_set(activity: ActivityDefinition, occurrence: int) -> ActivityDefinition:
     """Return the card for the ``occurrence``-th time its session type recurs.
 
@@ -315,10 +381,15 @@ def with_set(activity: ActivityDefinition, occurrence: int) -> ActivityDefinitio
     Returns:
         The card itself on its first set and for a type without
         alternatives; otherwise the card with that set's fields, or the
-        set's shape built with the card's identity.
+        set's shape built with the card's identity. A ladder's last set
+        once the plan has had them all.
     """
     schemes = SET_SCHEMES.get(activity.key, ())
-    index = occurrence % (len(schemes) + 1)
+    index = (
+        min(occurrence, len(schemes))
+        if activity.key in _LADDERS
+        else occurrence % (len(schemes) + 1)
+    )
     if index == 0:
         return activity
     scheme = dict(schemes[index - 1])
@@ -329,16 +400,21 @@ def with_set(activity: ActivityDefinition, occurrence: int) -> ActivityDefinitio
     return shape(**identity, **scheme)
 
 
-def set_occurrences(assignments: Iterable[ActivityAssignment]) -> dict[str, int]:
+def set_occurrences(
+    assignments: Iterable[ActivityAssignment],
+    before: Mapping[ActivityKey, int] | None = None,
+) -> dict[str, int]:
     """Number each session by how many of its type came before it in the plan.
 
     Args:
         assignments: The plan's day-assigned sessions.
+        before: How many of each type the weeks behind a replan held, so the
+            rotation goes on where it stood.
 
     Returns:
         ``slot_id`` to occurrence index, counted per activity in date order.
     """
-    seen: dict[ActivityKey, int] = {}
+    seen: dict[ActivityKey, int] = dict(before or {})
     occurrences: dict[str, int] = {}
     for a in sorted(assignments, key=lambda a: (a.date, a.slot_id)):
         occurrences[a.slot_id] = seen.get(a.activity_key, 0)

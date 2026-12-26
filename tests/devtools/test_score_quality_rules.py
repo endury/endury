@@ -19,6 +19,7 @@ from devtools.planner._shared.metrics import PipelineResult
 from devtools.planner._shared.pipeline import default_profile_for
 from devtools.planner._shared.scenarios import SCENARIOS
 from devtools.quality.planner.score_quality import (
+    _LONG_RUN_FUEL_KEYS,
     RULEBOOK,
     _ends_on_easy_block,
     build_high_volume_scenario,
@@ -26,12 +27,17 @@ from devtools.quality.planner.score_quality import (
     check_rulebook,
     score,
 )
-from endury.planner.activity.registry import ensure_registry_loaded, get_activity
+from endury.planner.activity.registry import (
+    ACTIVITY_REGISTRY,
+    ensure_registry_loaded,
+    get_activity,
+)
 from endury.planner.foundations.types import (
     ActivityFamily,
     ActivityKey,
     AmbitionLevel,
     GoalType,
+    SportType,
 )
 
 
@@ -721,15 +727,15 @@ def test_run_long_fueling_cue_coverage_discriminates() -> None:
     original = steps._LONG_RUN_FUELING_KEYS
     try:
         # half_ironman_moderate's 7 qualifying runs are 6 run_long + 1
-        # run_long_progression; ironman_moderate's 14 are 11 run_long + 2
-        # run_long_progression + 1 run_brick_long.
+        # run_long_progression; ironman_moderate's 14 are 12 run_long + 2
+        # run_long_im_progression.
         steps._LONG_RUN_FUELING_KEYS = frozenset({ActivityKey.RUN_LONG})
         assert score(SCENARIOS["half_ironman_moderate"]).per_rule[
             "run_long_fueling_cue_coverage"
         ] == pytest.approx(1 / 7)
         assert score(SCENARIOS["ironman_moderate"]).per_rule[
             "run_long_fueling_cue_coverage"
-        ] == pytest.approx(3 / 14)
+        ] == pytest.approx(2 / 14)
 
         steps._LONG_RUN_FUELING_KEYS = frozenset()
         assert (
@@ -752,6 +758,19 @@ def test_run_long_fueling_cue_coverage_discriminates() -> None:
         score(SCENARIOS["trail_20k_basic"]).per_rule["run_long_fueling_cue_coverage"]
         == 0.0
     )
+
+
+def test_the_fueling_rule_reads_every_long_run() -> None:
+    # The rule keeps its own list of keys, so a long run missing from it goes
+    # ungraded: its card could drop the cue and the rule would still read 0.0.
+    ensure_registry_loaded()
+    long_runs = {
+        key
+        for key, activity in ACTIVITY_REGISTRY.items()
+        if activity.sport == SportType.RUNNING
+        and activity.family == ActivityFamily.LONG
+    }
+    assert long_runs | {ActivityKey.RUN_BRICK_LONG} == _LONG_RUN_FUEL_KEYS
 
 
 def test_vo2max_session_work_rest_ratio_discriminates() -> None:

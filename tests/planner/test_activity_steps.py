@@ -608,6 +608,29 @@ def test_coaching_notes_brick_without_warmup():
     assert any("no separate run warmup" in n for n in notes)
 
 
+def test_coaching_notes_long_brick_fuels_ride_and_run():
+    """Only an Ironman plan's long brick follows a ride of three hours."""
+    placed = _placed(ActivityKey.RUN_BRICK_LONG, SportType.RUNNING)
+    cue = "across ride and run"
+    for goal, cued in ((GoalType.IRONMAN, True), (GoalType.HALF_IRONMAN, False)):
+        notes = coaching_notes(
+            placed, duration_min=45.0, total_meters=0.0, flat_steps=[], goal=goal
+        )
+        assert any(cue in n for n in notes) is cued
+
+
+@pytest.mark.parametrize("key", list(ActivityKey))
+def test_no_card_holds_a_step_of_no_length(key: ActivityKey):
+    """A brick starts off the bike: it has no warm-up step, not an empty one."""
+    ensure_registry_loaded()
+    activity = get_activity(key)
+    workout = activity.build((activity.tss_min + activity.tss_max) / 2.0)
+    assert workout.steps
+    for step in workout.steps:
+        assert step.duration is not None
+        assert step.duration.value_seconds or step.duration.value_meters, step
+
+
 def test_coaching_notes_cycling_fueling_moderate_duration():
     placed = _placed(ActivityKey.BIKE_LONG, SportType.CYCLING)
     notes = coaching_notes(placed, duration_min=160.0, total_meters=0.0, flat_steps=[])
@@ -629,8 +652,11 @@ def test_coaching_notes_cycling_short_duration_no_fueling_note():
     assert notes == []
 
 
-def test_coaching_notes_running_long_cadence_note():
-    placed = _placed(ActivityKey.RUN_LONG, SportType.RUNNING)
+@pytest.mark.parametrize(
+    "key", [ActivityKey.RUN_LONG, ActivityKey.RUN_LONG_IM_PROGRESSION]
+)
+def test_coaching_notes_running_long_cadence_note(key: ActivityKey):
+    placed = _placed(key, SportType.RUNNING)
     notes = coaching_notes(
         placed,
         duration_min=120.0,
@@ -706,8 +732,11 @@ def test_coaching_notes_short_long_run_has_no_fueling_note():
     assert notes == []
 
 
-def test_coaching_notes_swim_ows_swap_in():
-    placed = _placed(ActivityKey.SWIM_LONG, SportType.SWIMMING)
+@pytest.mark.parametrize(
+    "key", [ActivityKey.SWIM_LONG, ActivityKey.SWIM_LONG_RACE_PACE]
+)
+def test_coaching_notes_swim_ows_swap_in(key: ActivityKey):
+    placed = _placed(key, SportType.SWIMMING)
     notes = coaching_notes(
         placed, duration_min=60.0, total_meters=3000.0, flat_steps=[]
     )

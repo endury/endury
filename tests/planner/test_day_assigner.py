@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+import pytest
+
 from endury.planner.days.day_assigner import assign_days
 from endury.planner.foundations.types import (
     ActivityKey,
@@ -158,13 +160,53 @@ class TestRaceDayEviction:
         assert len(result) == 1
         assert result[0].date == _START + timedelta(weeks=8, days=5)
 
-    def test_midweek_c_race_cascades_past_same_sport_day(self) -> None:
+    @pytest.mark.parametrize(
+        ("priority", "run_day"),
+        [("B", 5), ("C", 4)],  # Saturday before a B race, Friday before a C race
+    )
+    def test_a_c_race_keeps_its_eve_clear_of_the_moved_session(
+        self, priority: str, run_day: int
+    ) -> None:
+        """A C race week moves its Sunday run past the Saturday ride (R-DAY-006)."""
+        sessions = [
+            _hinted(
+                "fri_swim",
+                4,
+                week=6,
+                sport=SportType.SWIMMING,
+                key=ActivityKey.SWIM_ENDURANCE,
+            ),
+            _hinted(
+                "sat_ride",
+                5,
+                week=6,
+                sport=SportType.CYCLING,
+                key=ActivityKey.BIKE_ENDURANCE,
+            ),
+            _hinted("sun_run", 6, week=6),
+        ]
+        result = assign_days(sessions, _START, [_race(6, week=6, priority=priority)])
+        by_slot = {a.slot_id: a.date for a in result}
+        monday = _START + timedelta(weeks=6)
+        assert by_slot == {
+            "fri_swim": monday + timedelta(days=4),
+            "sat_ride": monday + timedelta(days=5),
+            "sun_run": monday + timedelta(days=run_day),
+        }
+
+    def test_a_c_race_uses_its_eve_before_dropping_the_session(self) -> None:
+        """Tuesday's run moves to Monday: the only day before the race."""
+        sessions = [_hinted("tue_run", 1, week=6)]
+        result = assign_days(sessions, _START, [_race(1, week=6, priority="C")])
+        assert [a.date for a in result] == [_START + timedelta(weeks=6)]
+
+    def test_midweek_race_cascades_past_same_sport_day(self) -> None:
         """A Wed collider skips the run-occupied Tue and lands on Mon."""
         sessions = [
             _hinted("tue_run", 1, week=6),
             _hinted("wed_run", 2, week=6),
         ]
-        result = assign_days(sessions, _START, [_race(2, week=6, priority="C")])
+        result = assign_days(sessions, _START, [_race(2, week=6, priority="B")])
         by_slot = {a.slot_id: a.date for a in result}
         assert by_slot["wed_run"] == _START + timedelta(weeks=6, days=0)
 
