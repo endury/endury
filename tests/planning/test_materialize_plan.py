@@ -194,6 +194,32 @@ class TestMaterializeSessions:
         assert any(p["distance_meters"] > 0 for p in swim)
 
 
+def _sweet_spot_ride_notes(goal_type: GoalType, weeks: int) -> list[str]:
+    """Every note on the long sweet-spot rides of a moderate *weeks*-week plan."""
+    goal = RaceGoal(goal_type, _MONDAY + timedelta(weeks=weeks, days=-1), "A")
+    result = generate_plan(
+        PlanRequest(
+            goals=[goal], training_start=_MONDAY, ambition=AmbitionLevel.MODERATE
+        )
+    )
+    return [
+        note
+        for payload in materialize_sessions(result, resolver=None)
+        if payload["activity_key"] == "bike_long_sweet_spot"
+        for note in payload["coaching_notes"]
+    ]
+
+
+def test_only_a_race_plan_asks_for_race_day_kit_on_the_sweet_spot_ride() -> None:
+    """The same ride is a dress rehearsal before a race and not in a block without one."""
+    race = _sweet_spot_ride_notes(GoalType.HALF_IRONMAN, 20)
+    block = _sweet_spot_ride_notes(GoalType.TRIATHLON_MAINTENANCE, 12)
+
+    assert any("Race-day kit" in note for note in race)
+    assert block
+    assert not any("Race-day kit" in note for note in block)
+
+
 def _small_runner_result():
     """0.9 h a week of running: too little for every session of the menus."""
     from endury.planner.foundations.request import AthleteState, SportState

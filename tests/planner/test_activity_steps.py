@@ -772,16 +772,71 @@ def test_coaching_notes_swim_short_distance_no_ows_note():
     assert notes == []
 
 
-def test_coaching_notes_race_rehearsal_cycling_kit():
+@pytest.mark.parametrize(
+    "goal",
+    [
+        GoalType.SPRINT_TRIATHLON,
+        GoalType.OLYMPIC_TRIATHLON,
+        GoalType.HALF_IRONMAN,
+        GoalType.IRONMAN,
+    ],
+)
+def test_coaching_notes_race_rehearsal_cycling_kit(goal):
     placed = _placed(ActivityKey.BIKE_LONG_IM_RACE_PACE, SportType.CYCLING)
-    notes = coaching_notes(placed, duration_min=180.0, total_meters=0.0, flat_steps=[])
+    notes = coaching_notes(
+        placed,
+        duration_min=180.0,
+        total_meters=0.0,
+        flat_steps=[],
+        goal=goal,
+    )
     assert any("aero bars" in n for n in notes)
 
 
 def test_coaching_notes_race_rehearsal_run_kit():
     placed = _placed(ActivityKey.RUN_BRICK_IM_TEMPO, SportType.RUNNING)
-    notes = coaching_notes(placed, duration_min=30.0, total_meters=0.0, flat_steps=[])
+    notes = coaching_notes(
+        placed,
+        duration_min=30.0,
+        total_meters=0.0,
+        flat_steps=[],
+        goal=GoalType.HALF_IRONMAN,
+    )
     assert any("dress rehearsal" in n for n in notes)
+
+
+@pytest.mark.parametrize(
+    "goal",
+    [
+        GoalType.TRIATHLON_MAINTENANCE,
+        GoalType.RUNNING_MARATHON,
+        GoalType.TRAIL_20K,
+        None,
+    ],
+)
+@pytest.mark.parametrize(
+    ("key", "sport"),
+    [
+        (ActivityKey.BIKE_LONG_SWEET_SPOT, SportType.CYCLING),
+        (ActivityKey.RUN_BRICK_IM_TEMPO, SportType.RUNNING),
+    ],
+)
+def test_a_session_outside_a_triathlon_plan_names_no_race_day_kit(key, sport, goal):
+    """Only a plan built towards a triathlon rehearses its race in these sessions.
+
+    The case that found it (2026-12-25): the maintenance block's long ride
+    with sweet-spot blocks said to fit race wheels, beside a description
+    that says the block is not race preparation. A ride swapped into a
+    marathon plan said the same.
+    """
+    notes = coaching_notes(
+        _placed(key, sport),
+        duration_min=120.0,
+        total_meters=0.0,
+        flat_steps=[],
+        goal=goal,
+    )
+    assert not any("Race-day kit" in n for n in notes)
 
 
 def test_session_coaching_notes_routes_on_the_activity_and_duration():

@@ -76,6 +76,9 @@ behind each line is in the git history.
 - The easy parts of tempo and threshold runs are at a pace you can jog, not
   walk, and the Ironman plan's long run off the bike always says what to eat
   and drink.
+- The long ride with sweet-spot blocks in a maintenance block no longer tells
+  you to ride in race-day kit. That cue shows only in a plan that builds
+  towards a triathlon.
 
 ## [0.1.0]
 

@@ -470,8 +470,9 @@ def build_table_steps(
 
 
 #: Activity keys for IM race-pace / long-brick / sweet-spot rehearsal sessions.
-#: These are dress rehearsals for race day, so cards render gear/kit cues
-#: in addition to the standard step descriptions.
+#: In a plan built towards a triathlon (``_RACE_KIT_GOALS``) these are dress
+#: rehearsals for race day, so cards render gear/kit cues in addition to the
+#: standard step descriptions.
 _IM_RACE_REHEARSAL_KEYS: frozenset[ActivityKey] = frozenset(
     {
         ActivityKey.BIKE_LONG_IM_RACE_PACE,
@@ -480,6 +481,18 @@ _IM_RACE_REHEARSAL_KEYS: frozenset[ActivityKey] = frozenset(
         ActivityKey.RUN_BRICK_LONG,
         ActivityKey.RUN_BRICK_HIM_TEMPO,
         ActivityKey.RUN_BRICK_IM_TEMPO,
+    }
+)
+
+#: Goals whose plans are built towards a triathlon. The maintenance block
+#: books the long sweet-spot ride too, and a swap or a workout of no plan can
+#: put a rehearsal session anywhere: none of those gets the kit cue.
+_RACE_KIT_GOALS: frozenset[GoalType] = frozenset(
+    {
+        GoalType.SPRINT_TRIATHLON,
+        GoalType.OLYMPIC_TRIATHLON,
+        GoalType.HALF_IRONMAN,
+        GoalType.IRONMAN,
     }
 )
 
@@ -590,8 +603,10 @@ def coaching_notes(
     and race-rehearsal gear/kit cues.
 
     Every other note is routed by sport, activity key, and duration alone;
-    only the IM run-leg note, which names a race distance, and the long
-    brick's fuel cue, which counts an IM plan's ride, are gated on ``goal``.
+    only the IM run-leg note, which names a race distance, the long brick's
+    fuel cue, which counts an IM plan's ride, the trail vert target and the
+    race-day kit cue, which belongs to a plan built towards a triathlon, are
+    gated on ``goal``.
 
     Args:
         placed: The placed session being rendered.
@@ -689,7 +704,7 @@ def coaching_notes(
             "wetsuit / skinsuit you plan to race in."
         )
 
-    if key in _IM_RACE_REHEARSAL_KEYS:
+    if key in _IM_RACE_REHEARSAL_KEYS and goal in _RACE_KIT_GOALS:
         if sport == SportType.CYCLING:
             notes.append(
                 "<b>Race-day kit:</b> aero bars from minute 10 onward, race "
