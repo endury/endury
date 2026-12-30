@@ -185,9 +185,54 @@ Status legend: `[x]` holds · `[!]` violated (see Known violations) · `[~]` par
   then 150 min; its second set builds three reps at least, since two held
   25 min after the first ride's 31), and they are a ladder (`_LADDERS`): a plan
   with more of these rides than sets MUST stay on the last set instead of
-  starting over (a build holds up to eight). A session's brief MUST name no
+  starting over (a build holds up to eight). Its third to fifth sets MUST
+  build two blocks at least, each on its own rest line drawn on to 91 min,
+  the shortest booking: until 2026-12-30 they built one block on every ride
+  under 131, 135 and 141 min (22-27 min of sweet spot after the first rides'
+  30 at 107 min), which a lighter athlete's plan books and a 3 % trim of the
+  half-Ironman plan's third ride reaches. A shorter ride keeps both blocks
+  and rides less between them (2 x 22 with 6 min between at 91 min on the
+  fifth set); the cards from 131, 139 and 145 min up are as they were
+  (`test_the_sweet_spot_long_rides_long_blocks_come_in_twos_on_a_short_ride`
+  and `..._keep_their_rest_line`). A session's brief MUST name no
   rep count, rep length or rest that one of its sets does not build
-  (`TestBriefFitsEverySet`).
+  (`TestBriefFitsEverySet`). The week trim, its restore and the eased weeks
+  after a pause MUST rebuild a stored session on its own set: the plan
+  builder records the set on the session payload (`set_index`: 0 the card
+  itself, n the n-th of `SET_SCHEMES`; the set and not the count, so a set
+  appended to a table leaves a stored session where it is), and `adjust_week`
+  rebuilds from `with_set(activity, set_index)` and writes it back
+  (`_own_set`, `_rebuild`; `TestRotatingSets` in
+  `tests/planning/test_adjust_week.py`, and
+  `test_the_first_week_back_eases_each_session_on_its_own_set`). A swap,
+  also to the same type or only to a new length, and an extra session build
+  the first set and record 0. An entry stored without the record takes the
+  set whose full-length rebuild has its stored card's layout (the steps
+  without their targets, tried 0.05 min either side of the rounded stored
+  minutes), else the first: on the plans on offer that finds 210 of 211
+  later-set cards, and still does after a power, pace or heart-rate
+  threshold has moved. It does not find a session an earlier version already
+  trimmed or restored, and it finds a swim only while its CSS is nearly the
+  plan's: of the 92 later-set swims built at 1:35 per 100 m, 42 to 52 after
+  a move of 1 s, 18 or none after 2 s, and none from 5 s or when a CSS first
+  arrives; those take the first set, as every session did before, and so
+  does a long sweet-spot ride stored with one block before 2026-12-30, a
+  card its set no longer builds. These
+  rebuilds MUST NOT count the stored plan's sessions in place of the record:
+  a plan begun mid-week, a moved session, a swap and an extra session each
+  shift the count. The record names a set by its position, so a set inserted
+  into a table, reordered or removed moves a stored session at its next
+  rebuild. Two residuals stay. A restore can still move a card by a rep,
+  because the stored minutes are rounded to a tenth (83 of 1,255 sessions on
+  the plans on offer, 21 with other steps). And a trim can take a block off
+  a long sweet-spot ride of three where the first set shortened every
+  block: its sets 3-5 build two blocks up to about 213-235 min, so the
+  Ironman plan's third ride (3 x 21) is 2 x 24 at -5 %, and 11 of the 25
+  rides on offer hold a block less than planned at -20 %, none of them one
+  block. Until
+  2026-12-28 these rebuilds used the first set, so a restore brought the
+  Ironman plan's fifth long sweet-spot ride back as 3 x 20 min instead of
+  3 x 27.
 
 ### Sport specifics
 - `[x]` **R-ACT-018**: Swim MUST be prescribed in METERS in whole 50 m
@@ -230,7 +275,7 @@ Status legend: `[x]` holds · `[!]` violated (see Known violations) · `[~]` par
 | `activity/shapes/land.py` | Run/bike step classes (linear, fixed-block, progressive, interval-piecewise, interval sets). |
 | `activity/shapes/aquatic.py` | Swim step classes (linear-distance, CSS-interval, drill, CSS-test). |
 | `activity/catalog/run.py` · `catalog/bike.py` · `catalog/swim.py` | Per-sport activity registrations (pure data, no host coupling). |
-| `activity/sets.py` | `SET_SCHEMES` (alternative sets per card), `with_set`, `set_occurrences`. |
+| `activity/sets.py` | `SET_SCHEMES` (alternative sets per card), `with_set`, `set_index`, `set_occurrences`. |
 
 The activity library splits into **`shapes/`** (workout-materialization classes —
 the only part that reads the host-free training kernel `endury.training`) and

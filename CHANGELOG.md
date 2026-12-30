@@ -79,6 +79,15 @@ behind each line is in the git history.
 - The long ride with sweet-spot blocks in a maintenance block no longer tells
   you to ride in race-day kit. That cue shows only in a plan that builds
   towards a triathlon.
+- Trimming a week, restoring it and the easier weeks after a pause now keep
+  the kind of blocks each session was planned with. A session whose blocks
+  change from week to week had fallen back to its first week's blocks: a long
+  ride planned as 3 x 27 minutes of sweet spot came back as 3 x 20.
+- A long ride with sweet-spot blocks keeps two blocks when it is short. From
+  the third such ride of a plan on, a ride under about two and a quarter
+  hours held one block, with less sweet spot than the rides before it: in a
+  lighter plan as it was built, and in any plan once a week was trimmed. It
+  now keeps both blocks and rides less between them.
 
 ## [0.1.0]
 

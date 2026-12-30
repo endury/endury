@@ -7,16 +7,18 @@ only improve; increases would need them re-checked, so they are refused.
 
 Sessions are re-materialized through the activity registry rather than
 scaled in place, always from ``plan_sessions.duration_target_minutes``
-(the planner's own hours-space intent, never rewritten here), so repeated
-adjustments do not compound and ``reduce_percent=0`` restores the
-committed prescription exactly.
+(the planner's own hours-space intent, never rewritten here) and on the
+session's own set, so repeated adjustments do not compound and
+``reduce_percent=0`` restores the committed prescription. The stored minutes
+are rounded to a tenth, so a restored card can differ from the committed
+one by a rep.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
@@ -28,6 +30,7 @@ from endury.planner.activity.materialize import (
     activity_display_name,
     assignment_target_tss,
 )
+from endury.planner.activity.sets import SET_SCHEMES, with_set
 from endury.planner.activity.shapes.base import ActivityDefinition
 from endury.planner.activity.steps import session_coaching_notes
 from endury.planner.foundations.types import (
@@ -226,6 +229,7 @@ def _rebuild(
     reason_phrase: str,
     resolver: ResolverProtocol | None,
     goal: GoalType,
+    set_index: int = 0,
 ) -> SerializedSessionPayload:
     """Re-materialize one session at ``factor`` of its planned duration.
 
@@ -237,11 +241,13 @@ def _rebuild(
     Args:
         row: The ``plan_sessions`` row being rebuilt.
         entry: The row's twin in the plan's persisted solve payload.
-        activity: The row's activity definition.
+        activity: The row's activity definition, on the row's own set.
         factor: Fraction of the planned duration to retain.
         reason_phrase: Why the week was trimmed, for the intent sentence.
         resolver: Athlete threshold resolver.
         goal: The plan's goal type, for goal-gated coaching notes.
+        set_index: The set ``activity`` is on, written back because the
+            rebuilt payload replaces the row's solve entry.
 
     Returns:
         The rebuilt session payload.
@@ -283,6 +289,7 @@ def _rebuild(
         # A rescale does not change why the session exists.
         why_details=json.loads(row.workout_json).get("why_details") or [],
         optional=getattr(row, "optional", False),
+        set_index=set_index,
     )
 
 
@@ -306,6 +313,58 @@ def _unchanged_reason(
     if activity.tss_from_duration(minutes, resolver=resolver) is None:
         return "fixed test protocol — its length is the test"
     return "already at its shortest"
+
+
+def _layout(steps: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """A card's steps without their targets: the lengths, repeats and cues."""
+    return [
+        {
+            key: _layout(value) if key == "steps" else value
+            for key, value in step.items()
+            if key not in ("target", "secondary_target", "additional_targets")
+        }
+        for step in steps
+    ]
+
+
+def _own_set(
+    row: Any,
+    entry: dict[str, Any],
+    activity: ActivityDefinition,
+    resolver: ResolverProtocol | None,
+    goal: GoalType,
+) -> tuple[ActivityDefinition, int]:
+    """Put a row's card on the set its plan built it on (R-ACT-024).
+
+    The plan builder records the set on the session. An entry stored before
+    it did carries none: its set is the one whose full-length rebuild has the
+    stored card's layout, and the first when none has (a row an earlier
+    version already rebuilt on it). The layout leaves the targets out,
+    because the athlete's thresholds may have moved since, and is tried
+    0.05 min either side of the stored minutes, which are rounded to a tenth.
+
+    Args:
+        row: The ``plan_sessions`` row being rebuilt.
+        entry: The row's twin in the plan's persisted solve payload.
+        activity: The row's registry card.
+        resolver: Athlete threshold resolver.
+        goal: The plan's goal type.
+
+    Returns:
+        ``(card, set index)``.
+    """
+    recorded = entry.get("set_index")
+    if recorded is not None:
+        return with_set(activity, recorded), recorded
+    base = float(row.duration_target_minutes or row.duration_minutes)
+    stored = _layout(json.loads(row.workout_json).get("steps") or [])
+    for index in range(1, len(SET_SCHEMES.get(activity.key, ())) + 1):
+        card = with_set(activity, index)
+        for nudge in (0.0, -0.05, 0.05):
+            rebuilt = _rebuild(row, entry, card, 1.0 + nudge / base, "", resolver, goal)
+            if _layout(rebuilt["workout"]["steps"]) == stored:
+                return card, index
+    return activity, 0
 
 
 def _classify(
@@ -364,7 +423,10 @@ def _classify(
             untouched.append(_note(row, title, "no duration on record"))
             continue
 
-        payload = _rebuild(row, entry, activity, factor, reason_phrase, resolver, goal)
+        activity, index = _own_set(row, entry, activity, resolver, goal)
+        payload = _rebuild(
+            row, entry, activity, factor, reason_phrase, resolver, goal, index
+        )
         if _is_noop(row, payload):
             unchanged.append(
                 _note(row, title, _unchanged_reason(activity, base * factor, resolver))

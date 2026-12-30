@@ -6,6 +6,7 @@ from datetime import date, timedelta
 
 from endury.planner import PlanRequest, generate_plan
 from endury.planner.activity import get_activity
+from endury.planner.activity.sets import set_index, set_occurrences
 from endury.planner.foundations.request import SchedulePreferences
 from endury.planner.foundations.types import (
     ActivityKey,
@@ -21,6 +22,7 @@ from endury.planner.foundations.types import (
 from endury.planner.phase.phase_planner import plan_phases
 from endury.planning.materialize_plan import materialize_sessions
 from endury.planning.wire.macro import serialize_macro_plan
+from endury.planning.wire.requests import GenerateSuccess
 
 _MONDAY = date(2026, 1, 5)
 
@@ -253,6 +255,31 @@ def test_a_recurring_session_type_rotates_its_sets() -> None:
         sessions = [p for p in payloads if p["activity_key"] == key]
         assert len(sessions) >= 2, key
         assert repeat_block(sessions[0]) != repeat_block(sessions[1]), key
+
+
+def test_every_session_records_the_set_its_card_is_built_on() -> None:
+    """A later rebuild of a stored session needs the set its card was built on."""
+    result = _ironman_result()
+    payloads = materialize_sessions(result, None)
+    recorded = {p["slot_id"]: p["set_index"] for p in payloads}
+    occurrences = set_occurrences(result.assignments)
+    assert recorded == {
+        a.slot_id: set_index(a.activity_key, occurrences[a.slot_id])
+        for a in result.assignments
+    }
+
+    # The set, not the count: a replan goes on where the plan stood, and the
+    # fourth threshold ride is on the first of its three sets again.
+    resumed = materialize_sessions(result, None, {ActivityKey.BIKE_THRESHOLD: 3})
+    first = next(p for p in resumed if p["activity_key"] == "bike_threshold")
+    assert first["set_index"] == 0
+
+    # The page hands the plan back on commit; an undeclared key would be dropped.
+    later = next(
+        p for p in payloads if p["activity_key"] == "swim_css" and p["set_index"]
+    )
+    kept = GenerateSuccess(sessions=[later]).model_dump()["sessions"][0]
+    assert kept["set_index"] == later["set_index"]
 
 
 def test_a_30_15_ride_keeps_its_15_second_recoveries() -> None:

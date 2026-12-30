@@ -121,6 +121,9 @@ class SerializedSessionPayload(TypedDict):
     tid_fractions: dict | None
     # Outside the plan's load (R-SESS-037); older stored payloads lack it.
     optional: NotRequired[bool]
+    # The set its card is built on (R-ACT-024): 0 is the card's own set, n the
+    # n-th of ``SET_SCHEMES``; older stored payloads lack it.
+    set_index: NotRequired[int]
 
 
 class PlannedMetricsPayload(TypedDict):

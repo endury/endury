@@ -249,6 +249,7 @@ def serialize_planned_session(
     coaching_notes: Sequence[str] = (),
     why_details: Sequence[str] = (),
     optional: bool = False,
+    set_index: int = 0,
 ) -> SerializedSessionPayload:
     """Serialize one materialized planner session into the API shape.
 
@@ -280,6 +281,7 @@ def serialize_planned_session(
         coaching_notes: Session-spanning execution cues (HTML-safe).
         why_details: Athlete-facing "why this session" paragraphs.
         optional: The session is optional, outside the plan's load.
+        set_index: The set the card is built on; 0 for the card's own set.
 
     Returns:
         The serialized session payload.
@@ -329,6 +331,7 @@ def serialize_planned_session(
             else None
         ),
         "optional": optional,
+        "set_index": set_index,
     }
 
 

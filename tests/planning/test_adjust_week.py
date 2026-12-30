@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from datetime import date, timedelta
 from types import SimpleNamespace
@@ -9,9 +10,16 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from endury.planner import PlanRequest, generate_plan
 from endury.planner.activity import ensure_registry_loaded, get_activity
 from endury.planner.activity.materialize import assignment_target_tss
-from endury.planner.foundations.types import ActivityKey, GoalType
+from endury.planner.activity.sets import with_set
+from endury.planner.foundations.types import (
+    ActivityKey,
+    AmbitionLevel,
+    GoalType,
+    RaceGoal,
+)
 from endury.planning import adjust_week as mod
 from endury.planning.adjust_week import (
     MAX_REDUCE_PERCENT,
@@ -23,6 +31,7 @@ from endury.planning.commit_plan import (
     build_plan_events,
     reschedule_session,
 )
+from endury.planning.materialize_plan import materialize_sessions
 from endury.planning.no_plan import NO_ACTIVE_PLAN_MESSAGE
 from endury.planning.replan_window import next_monday
 from endury.planning.wire.requests import ScheduleRequest
@@ -66,9 +75,14 @@ def _resolver(monkeypatch) -> None:
     monkeypatch.setattr(mod, "get_planner_load_context", lambda _repos: RESOLVER)
 
 
-def _payload_for(activity_key: str, minutes: float, day: str, slot: str) -> dict:
-    """Materialize one session exactly as a commit would have."""
-    activity = get_activity(ActivityKey(activity_key))
+def _payload_for(
+    activity_key: str, minutes: float, day: str, slot: str, set_index: int = 0
+) -> dict:
+    """Materialize one session exactly as a commit would have.
+
+    ``set_index`` is the set its card is built on: 0 for the card's own.
+    """
+    activity = with_set(get_activity(ActivityKey(activity_key)), set_index)
     proto = SimpleNamespace(
         slot_id=slot,
         date=day,
@@ -82,7 +96,16 @@ def _payload_for(activity_key: str, minutes: float, day: str, slot: str) -> dict
         workout_json="{}",
     )
     return dict(
-        mod._rebuild(proto, {}, activity, 1.0, "", RESOLVER, GoalType.RUNNING_MARATHON)
+        mod._rebuild(
+            proto,
+            {},
+            activity,
+            1.0,
+            "",
+            RESOLVER,
+            GoalType.RUNNING_MARATHON,
+            set_index,
+        )
     )
 
 
@@ -93,11 +116,12 @@ def _row(
     *,
     session_id: int = 501,
     slot: str | None = None,
+    set_index: int = 0,
     **overrides: object,
 ) -> SimpleNamespace:
     """A persisted plan_sessions row committed at ``minutes`` of plan intent."""
     slot = slot or f"w10_{key}_{session_id}"
-    payload = _payload_for(key, minutes, day, slot)
+    payload = _payload_for(key, minutes, day, slot, set_index)
     insert = build_commit_session_rows([payload])[0]
     base: dict[str, object] = {
         "committed_payload": payload,
@@ -663,6 +687,242 @@ class TestIdempotenceAndRestore:
         assert result["status"] == "empty"
         assert result["unchanged"][0]["reason"] == "already at its shortest"
         repos.plan.update_session_prescription.assert_not_called()
+
+
+# A session keeps the set its plan built it on
+
+
+def _work_blocks(workout: dict) -> list[float]:
+    """Minutes of every work block of a card, repeats written out."""
+    return [
+        inner["duration_seconds"] / 60.0
+        for step in workout["steps"]
+        if step["type"] == "repeat"
+        for _ in range(step["iterations"])
+        for inner in step["steps"]
+        if inner["type"] == "interval"
+    ]
+
+
+def _adjust(
+    row: SimpleNamespace, percent: int, solve: dict | None = None
+) -> tuple[dict, MagicMock]:
+    _, repos, _ = _harness([row], solve=solve)
+    result = adjust_current_week(
+        repos=repos, reduce_percent=percent, confirm=True, client=None, today=_TODAY
+    )
+    return result, repos
+
+
+def _written_blocks(repos: MagicMock) -> list[float]:
+    written = repos.plan.update_session_prescription.call_args.kwargs
+    return _work_blocks(json.loads(written["workout_json"]))
+
+
+def _recorded_set(repos: MagicMock) -> int:
+    mirrored = json.loads(repos.plan.update_solve_result_json.call_args.args[1])
+    return mirrored["sessions"][0]["set_index"]
+
+
+def _without_the_record(row: SimpleNamespace) -> SimpleNamespace:
+    """The row as a plan stored it before the set was recorded."""
+    del row.committed_payload["set_index"]
+    return row
+
+
+class TestRotatingSets:
+    """A session type that changes its blocks from week to week (R-ACT-024).
+
+    The long sweet-spot ride's fifth set holds longer blocks than its first.
+    The case that found it (2026-12-28): a restore brought the fifth ride back
+    as 3 x 20 min instead of 3 x 27.
+    """
+
+    _KEY = "bike_long_sweet_spot"
+    _SATURDAY = "2026-05-23"
+
+    def _ride(self, minutes: float = 255.0, set_index: int = 4) -> SimpleNamespace:
+        return _row(self._KEY, minutes, self._SATURDAY, set_index=set_index)
+
+    def _blocks(self, minutes: float, set_index: int) -> list[float]:
+        """The work blocks of the ride's card on one set at one length."""
+        return _work_blocks(json.loads(self._ride(minutes, set_index).workout_json))
+
+    def test_the_fifth_set_is_unlike_the_first(self):
+        assert self._blocks(255.0, 4) != self._blocks(255.0, 0)
+        assert self._blocks(204.0, 4) != self._blocks(204.0, 0)
+
+    def test_a_restore_leaves_a_later_set_alone(self):
+        result, repos = _adjust(self._ride(), 0)
+        assert result["status"] == "empty"
+        repos.plan.update_session_prescription.assert_not_called()
+
+    def test_a_trim_is_built_on_the_sessions_own_set(self):
+        _, repos = _adjust(self._ride(), 20)
+        assert _written_blocks(repos) == self._blocks(204.0, 4)
+
+    def test_a_small_trim_keeps_both_blocks_of_a_short_ride(self):
+        """The half-Ironman plan's third ride: 2 x 20 min in 133 min.
+
+        The case that found it (2026-12-28): trimmed by 5 % it came back as
+        one block of 24 min, two fifths less sweet spot for a week 5 % easier.
+        """
+        planned = self._blocks(133.1, 2)
+        _, repos = _adjust(self._ride(133.1, 2), 5)
+        trimmed = _written_blocks(repos)
+        assert len(trimmed) == len(planned) == 2
+        assert sum(trimmed) >= 0.95 * sum(planned)
+
+    def test_a_trimmed_session_is_restored_to_the_card_it_had(self):
+        committed = self._ride()
+        _, repos = _adjust(committed, 20)
+        kwargs = repos.plan.update_session_prescription.call_args.kwargs
+        mirrored = json.loads(repos.plan.update_solve_result_json.call_args.args[1])
+        # The trim replaces the solve entry, so the set has to travel with it.
+        assert mirrored["sessions"][0]["set_index"] == 4
+        trimmed = SimpleNamespace(
+            **{
+                **vars(committed),
+                "target_tss": kwargs["target_tss"],
+                "duration_minutes": kwargs["duration_minutes"],
+                "workout_json": kwargs["workout_json"],
+            }
+        )
+        _, repos = _adjust(trimmed, 0, solve=mirrored)
+        restored = repos.plan.update_session_prescription.call_args.kwargs
+        assert restored["workout_json"] == committed.workout_json
+
+    @pytest.mark.parametrize("later_set", [1, 2, 3, 4])
+    def test_a_plan_stored_before_the_set_was_recorded_is_read_from_its_card(
+        self, later_set
+    ):
+        result, _ = _adjust(_without_the_record(self._ride(set_index=later_set)), 0)
+        assert result["status"] == "empty"
+
+        _, repos = _adjust(_without_the_record(self._ride(set_index=later_set)), 20)
+        assert _written_blocks(repos) == self._blocks(204.0, later_set)
+        assert _recorded_set(repos) == later_set
+
+    def test_a_first_set_whose_sets_differ_only_by_their_cue_stays_on_it(self):
+        """The drill swim's sets change the drill, not a length."""
+        swim = _row("swim_drill", 45.0, self._SATURDAY)
+        result, _ = _adjust(_without_the_record(swim), 0)
+        assert result["status"] == "empty"
+
+    @pytest.mark.parametrize(
+        ("key", "booked", "stored", "later_set"),
+        [
+            # The Ironman plan's fourth long ride: found 0.05 min above 245.5.
+            ("bike_long_sweet_spot", 245.53835460000002, 245.5, 3),
+            # A half-Ironman threshold ride: found 0.05 min below 63.0.
+            ("bike_threshold", 62.978811746914666, 63.0, 2),
+        ],
+    )
+    def test_a_rounded_base_still_names_the_set(self, key, booked, stored, later_set):
+        """A stored plan holds its minutes rounded to a tenth, its card does not.
+
+        The fourth ride was built on 245.538 minutes and stored with 245.5,
+        which builds the same blocks with another total on the repeat: read
+        from 245.5 alone the card named no set, and the ride came back on the
+        first set's shorter blocks.
+        """
+        legacy = _without_the_record(
+            _row(key, booked, self._SATURDAY, set_index=later_set)
+        )
+        legacy.duration_target_minutes = stored
+
+        _, repos = _adjust(legacy, 20)
+        assert _recorded_set(repos) == later_set
+
+    def test_a_moved_threshold_still_names_the_set(self, monkeypatch):
+        """The stored card holds the watts of the day it was built."""
+        fitter = dataclasses.replace(RESOLVER, cycling_ftp_watts=262.0)
+        monkeypatch.setattr(mod, "get_planner_load_context", lambda _repos: fitter)
+
+        _, repos = _adjust(_without_the_record(self._ride()), 20)
+        assert _written_blocks(repos) == self._blocks(204.0, 4)
+        assert _recorded_set(repos) == 4
+
+    def test_an_unrecorded_card_that_no_set_reproduces_falls_back_to_the_first(self):
+        # A row an earlier version already rebuilt: its base and card disagree.
+        legacy = _without_the_record(self._ride())
+        legacy.duration_target_minutes = 250.0
+        _, repos = _adjust(legacy, 0)
+        assert _written_blocks(repos) == self._blocks(250.0, 0)
+        assert _recorded_set(repos) == 0
+
+    def test_at_the_planners_exact_minutes_a_restore_changes_no_week_of_a_plan(self):
+        """Every card of a real plan, fed back through the verb, is itself.
+
+        The rows carry the planner's unrounded minutes, which a stored plan
+        does not: it holds them rounded to a tenth of a minute, and that moves
+        a few cards by itself.
+        """
+        start = date(2026, 1, 5)
+        race = start + timedelta(weeks=16, days=-1)
+        result = generate_plan(
+            PlanRequest(
+                goals=[RaceGoal(GoalType.HALF_IRONMAN, race, "A")],
+                training_start=start,
+                ambition=AmbitionLevel.MODERATE,
+            )
+        )
+        exact = {a.slot_id: a.target_hours * 60.0 for a in result.assignments}
+        rows = []
+        for index, payload in enumerate(materialize_sessions(result, RESOLVER)):
+            insert = build_commit_session_rows([payload])[0]
+            rows.append(
+                SimpleNamespace(
+                    committed_payload=payload,
+                    id=index + 1,
+                    plan_id=_PLAN_ID,
+                    slot_id=insert.slot_id,
+                    date=insert.date,
+                    week_index=insert.week_index,
+                    phase_type=insert.phase_type,
+                    sport=insert.sport,
+                    activity_key=insert.activity_key,
+                    family=insert.family,
+                    target_tss=insert.target_tss,
+                    duration_minutes=insert.duration_minutes,
+                    workout_json=insert.workout_json,
+                    duration_target_minutes=exact[insert.slot_id],
+                    optional=bool(payload.get("optional")),
+                    matched_activity_id=None,
+                    status="pending",
+                )
+            )
+        on_a_later_set = [
+            row
+            for row in rows
+            if with_set(
+                card := get_activity(ActivityKey(row.activity_key)),
+                row.committed_payload["set_index"],
+            )
+            != card
+        ]
+        assert len(on_a_later_set) > 20
+        races = [
+            {
+                "goal_type": "half_ironman",
+                "race_date": race.isoformat(),
+                "priority": "A",
+            }
+        ]
+        solve = _solve(rows, races=races)
+        plan = _plan(solve, goal_type="half_ironman", goal_date=race.isoformat())
+        _, repos, _ = _harness(rows, solve=solve, plan=plan)
+
+        changed = []
+        for week in range(16):
+            adjustment = plan_week_adjustment(
+                repos=repos,
+                factor=1.0,
+                reason_phrase="",
+                today=start + timedelta(weeks=week),
+            )
+            changed += [(c.date, c.title) for c in adjustment.changes]
+        assert changed == []
 
 
 # The resolver gate

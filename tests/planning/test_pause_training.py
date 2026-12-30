@@ -9,6 +9,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from endury.planner.activity import get_activity
+from endury.planner.activity.sets import with_set
+from endury.planner.foundations.types import ActivityKey, GoalType
 from endury.planning import adjust_week as adjust_week_mod
 from endury.planning import pause_training as mod
 from endury.planning import schedule_workout as schedule_workout_mod
@@ -242,6 +245,33 @@ class TestApply:
         later = [row for row in plan_repo.rows if str(row.date) > "2026-06-07"]
         assert later
         assert not any("week back" in _intent(row) for row in later)
+
+    def test_the_first_week_back_eases_each_session_on_its_own_set(self) -> None:
+        """A session whose blocks change from week to week keeps its kind of blocks."""
+        repos, plan_repo = _harness()
+
+        # Back on 15 June: that week's threshold run is on its second set.
+        result = _pause(repos, through="2026-06-14", client=_client())
+
+        solve = json.loads(plan_repo.get_active().solve_result_json)
+        recorded = {s["slot_id"]: s["set_index"] for s in solve["sessions"]}
+        eased = {entry["session_id"] for entry in result["first_week"]["sessions"]}
+        on_a_later_set = 0
+        for row in plan_repo.rows:
+            if row.id not in eased:
+                continue
+            first = get_activity(ActivityKey(row.activity_key))
+
+            def steps(card, row=row):
+                rebuilt = adjust_week_mod._rebuild(
+                    row, {}, card, 0.6, "", None, GoalType.RUNNING_MARATHON
+                )
+                return rebuilt["workout"]["steps"]
+
+            own = steps(with_set(first, recorded[row.slot_id]))
+            assert json.loads(row.workout_json)["steps"] == own
+            on_a_later_set += own != steps(first)
+        assert on_a_later_set
 
     def test_a_long_break_eases_the_second_week_back_too(self) -> None:
         """Out 19 days: 40% off the first week, 20% off the second, then the plan."""

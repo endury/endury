@@ -13,7 +13,12 @@ from endury.planner.activity.materialize import (
     assignment_target_tss,
     workout_total_meters,
 )
-from endury.planner.activity.sets import SET_SCHEMES, set_occurrences, with_set
+from endury.planner.activity.sets import (
+    SET_SCHEMES,
+    set_index,
+    set_occurrences,
+    with_set,
+)
 from endury.planner.activity.shapes.land import IntervalPiecewiseActivity
 from endury.planner.foundations.types import ActivityAssignment, ActivityKey
 from endury.training.workout import StructuredWorkout
@@ -88,6 +93,25 @@ def test_occurrences_count_each_type_in_date_order() -> None:
     assert set_occurrences(plan) == {"a": 0, "b": 0, "c": 1, "d": 2}
 
 
+@pytest.mark.parametrize("key", [*SET_SCHEMES, ActivityKey.RUN_EASY])
+def test_a_sessions_set_index_names_the_set_its_card_is_on(key: ActivityKey) -> None:
+    """A stored plan keeps the index: it builds the card the count built (R-ACT-024)."""
+    card = get_activity(key)
+    sets = len(SET_SCHEMES.get(key, ()))
+    for occurrence in range(3 * sets + 3):
+        index = set_index(key, occurrence)
+        assert 0 <= index <= sets
+        assert set_index(key, index) == index
+        assert with_set(card, index) == with_set(card, occurrence)
+
+
+def test_a_set_index_wraps_and_a_ladder_holds_its_last_set() -> None:
+    ladder = [set_index(ActivityKey.BIKE_LONG_SWEET_SPOT, n) for n in range(7)]
+    assert ladder == [0, 1, 2, 3, 4, 4, 4]
+    wrapping = [set_index(ActivityKey.BIKE_THRESHOLD, n) for n in range(6)]
+    assert wrapping == [0, 1, 2, 0, 1, 2]
+
+
 def test_a_replan_goes_on_with_the_next_set() -> None:
     """The sessions behind a replan count, so the rotation does not restart."""
     plan = [
@@ -154,6 +178,86 @@ def test_the_sweet_spot_long_rides_second_set_fits_a_short_ride(minutes: int) ->
     tss = assignment_target_tss(ride, minutes / 60.0, None)
     length = sum(length for length, _ in ride.segments(tss))
     assert length == pytest.approx(minutes, abs=0.5)
+
+
+def _sweet_spot_blocks(number: int, minutes: float) -> tuple[int, float, float]:
+    """The long ride's card on one set: blocks, minutes each, minutes between."""
+    ride = with_set(get_activity(ActivityKey.BIKE_LONG_SWEET_SPOT), number)
+    card = ride.build(assignment_target_tss(ride, minutes / 60.0, None)).model_dump()
+    repeat = next(step for step in card["steps"] if step["type"] == "repeat")
+    block, between = (
+        next(
+            s["duration"]["value_seconds"] for s in repeat["steps"] if s["type"] == kind
+        )
+        / 60.0
+        for kind in ("interval", "recovery")
+    )
+    return repeat["iterations"], block, between
+
+
+@pytest.mark.parametrize("number", [2, 3, 4])
+@pytest.mark.parametrize("minutes", [92, 96, 100, 107, 113, 120, 126, 130, 134, 140])
+def test_the_sweet_spot_long_rides_long_blocks_come_in_twos_on_a_short_ride(
+    number: int, minutes: int
+) -> None:
+    """A ride too short for two full blocks keeps both and rides less between.
+
+    The case that found it (2026-12-28): the half-Ironman plan's third ride,
+    2 x 20 min in 133 min, came back from a 5 % trim as one block of 24 min,
+    and a lighter athlete's plan booked that single block untrimmed. The card
+    is as long as the ride down to the shortest booking, as the second set's.
+    """
+    ride = with_set(get_activity(ActivityKey.BIKE_LONG_SWEET_SPOT), number)
+    tss = assignment_target_tss(ride, minutes / 60.0, None)
+    assert _sweet_spot_blocks(number, minutes)[0] == 2
+    assert ride.duration_minutes_exact(tss) == pytest.approx(minutes, abs=0.5)
+
+
+@pytest.mark.parametrize(
+    ("number", "minutes", "block", "between"),
+    [(2, 131, 20.0, 28.0), (3, 139, 22.0, 30.0), (4, 145, 25.0, 30.0)],
+)
+def test_the_sweet_spot_long_rides_long_blocks_keep_their_rest_line(
+    number: int, minutes: int, block: float, between: float
+) -> None:
+    """The shortest ride that held two full blocks is the card it was.
+
+    Its point and the longest block's fix the line, so every longer card is
+    as it was too.
+    """
+    assert _sweet_spot_blocks(number, minutes) == (
+        2,
+        pytest.approx(block),
+        pytest.approx(between),
+    )
+
+
+@pytest.mark.parametrize(
+    "rides",
+    [
+        (107, 107, 117, 129, 142),  # half-Ironman, longest recent ride 45 min
+        (100, 105, 113, 125, 128),  # half-Ironman on 0.6 of the weekly hours
+        (107, 107, 120, 132),  # maintenance block, longest recent ride 60 min
+        (107, 107, 107, 107, 107),  # maintenance block under a weekly cap of 7 h
+    ],
+)
+def test_the_sweet_spot_long_ride_never_loses_work_on_a_lighter_plan(
+    rides: tuple[int, ...],
+) -> None:
+    """From the third ride on each holds more sweet spot than the one before.
+
+    The case that found it (2026-12-28): 30, 30, then 23 and 26 min. The
+    second set holds half a minute less than the first at 107 min.
+    """
+    first = get_activity(ActivityKey.BIKE_LONG_SWEET_SPOT)
+    work = []
+    for number, minutes in enumerate(rides):
+        ride = with_set(first, number)
+        tss = assignment_target_tss(ride, minutes / 60.0, None)
+        hardest = max(intensity for _, intensity in ride.segments(tss))
+        work.append(sum(length for length, i in ride.segments(tss) if i == hardest))
+    assert work[1:] == sorted(work[1:]), [round(m) for m in work]
+    assert work[2] > max(work[:2]), [round(m) for m in work]
 
 
 def test_the_ironman_long_runs_finish_changes_every_time() -> None:

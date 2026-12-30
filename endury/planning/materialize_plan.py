@@ -20,7 +20,7 @@ from endury.planner.activity.materialize import (
     activity_display_name,
     assignment_target_tss,
 )
-from endury.planner.activity.sets import set_occurrences, with_set
+from endury.planner.activity.sets import set_index, set_occurrences, with_set
 from endury.planner.activity.steps import session_coaching_notes
 from endury.planner.foundations.types import (
     ActivityFamily,
@@ -149,6 +149,9 @@ def materialize_sessions(
                 ),
                 why_details=why_details.get(assignment.slot_id, []),
                 optional=placed.optional_reason is not None,
+                set_index=set_index(
+                    assignment.activity_key, occurrences[assignment.slot_id]
+                ),
             )
         )
     return payloads

@@ -13,9 +13,11 @@ as that card under the same session type: the tempo ride's and the tempo
 runs' single block alternates with blocks at the same intensity. A
 progression run varies its number of steps, and the drill swim its drill.
 
-Only the cards a plan materializes read this (``endury.planning.materialize_plan``
-and the benchmark's export). The planner sizes every session on the card's
-first set, so plan hours never depend on it.
+Only a plan's cards read this: where they are materialized
+(``endury.planning.materialize_plan`` and the benchmark's export) and where a
+stored one is rebuilt on its own set (``endury.planning.adjust_week``). The
+planner sizes every session on the card's first set, so plan hours never
+depend on it.
 """
 
 from __future__ import annotations
@@ -62,7 +64,9 @@ def _blocks(intensities: Mapping[str, Any], **reps: float) -> dict[str, Any]:
 
 #: Alternative sets per session type, as field overrides of its card, or as
 #: a ``shape`` and its fields for a card built anew. The card's own fields
-#: are the first set.
+#: are the first set. A stored session names its set by its position here
+#: (:func:`set_index`): append a set, because one inserted, reordered or
+#: removed moves stored sessions at their next rebuild.
 SET_SCHEMES: Mapping[ActivityKey, tuple[Mapping[str, Any], ...]] = {
     # One continuous block first, then 2-3 x 10-20 min, then 3-5 x 6-10 min.
     # A short booking keeps a single block (hence the 1-rep, 6-min floors and
@@ -192,6 +196,12 @@ SET_SCHEMES: Mapping[ActivityKey, tuple[Mapping[str, Any], ...]] = {
     # 9.25 and 9.5 min keep that line's slope bit for bit, which leaves the
     # cards from 135 min up as they were at every whole minute, and reach
     # down to 91 min, the shortest booking.
+    # The three long-block sets build two blocks at least, each on its own
+    # rest line drawn on to 91 min the same way: one block held less work
+    # than the rides before it (22-27 min after 30 at 107 min) on every ride
+    # under 131, 135 and 141 min, which a lighter athlete's plan books and a
+    # week trimmed by 3 % reaches. The cards from 131, 139 and 145 min up are
+    # as they were; a shorter ride keeps both blocks and rides less between.
     ActivityKey.BIKE_LONG_SWEET_SPOT: (
         {
             "rep_count_min": 3,
@@ -202,27 +212,27 @@ SET_SCHEMES: Mapping[ActivityKey, tuple[Mapping[str, Any], ...]] = {
             "rep_rest_max": 37.0,
         },
         {
-            "rep_count_min": 1,
+            "rep_count_min": 2,
             "rep_count_max": 3,
-            "rep_work_min": 20.0,
+            "rep_work_min": 18.25,
             "rep_work_max": 24.0,
-            "rep_rest_min": 28.0,
+            "rep_rest_min": 9.625,
             "rep_rest_max": 70.0,
         },
         {
-            "rep_count_min": 1,
+            "rep_count_min": 2,
             "rep_count_max": 3,
-            "rep_work_min": 22.0,
+            "rep_work_min": 19.6875,
             "rep_work_max": 26.0,
-            "rep_rest_min": 30.0,
+            "rep_rest_min": 8.03125,
             "rep_rest_max": 68.0,
         },
         {
-            "rep_count_min": 1,
+            "rep_count_min": 2,
             "rep_count_max": 3,
-            "rep_work_min": 25.0,
+            "rep_work_min": 22.0,
             "rep_work_max": 30.0,
-            "rep_rest_min": 30.0,
+            "rep_rest_min": 6.0,
             "rep_rest_max": 70.0,
         },
     ),
@@ -370,6 +380,23 @@ SET_SCHEMES: Mapping[ActivityKey, tuple[Mapping[str, Any], ...]] = {
 _LADDERS = frozenset({ActivityKey.BIKE_LONG_SWEET_SPOT})
 
 
+def set_index(key: ActivityKey, occurrence: int) -> int:
+    """Return which set the ``occurrence``-th session of a type is on.
+
+    Args:
+        key: The session type.
+        occurrence: How many sessions of this type the plan held before this
+            one (0 for the first).
+
+    Returns:
+        0 for the card's own set, ``n`` for the n-th of ``SET_SCHEMES``. As
+        an occurrence it names itself, so a stored one still names its set
+        after a set is appended to the type's table.
+    """
+    sets = len(SET_SCHEMES.get(key, ()))
+    return min(occurrence, sets) if key in _LADDERS else occurrence % (sets + 1)
+
+
 def with_set(activity: ActivityDefinition, occurrence: int) -> ActivityDefinition:
     """Return the card for the ``occurrence``-th time its session type recurs.
 
@@ -384,15 +411,10 @@ def with_set(activity: ActivityDefinition, occurrence: int) -> ActivityDefinitio
         set's shape built with the card's identity. A ladder's last set
         once the plan has had them all.
     """
-    schemes = SET_SCHEMES.get(activity.key, ())
-    index = (
-        min(occurrence, len(schemes))
-        if activity.key in _LADDERS
-        else occurrence % (len(schemes) + 1)
-    )
+    index = set_index(activity.key, occurrence)
     if index == 0:
         return activity
-    scheme = dict(schemes[index - 1])
+    scheme = dict(SET_SCHEMES[activity.key][index - 1])
     shape: type[ActivityDefinition] | None = scheme.pop("shape", None)
     if shape is None:
         return replace(activity, **scheme)
@@ -422,4 +444,4 @@ def set_occurrences(
     return occurrences
 
 
-__all__ = ["SET_SCHEMES", "set_occurrences", "with_set"]
+__all__ = ["SET_SCHEMES", "set_index", "set_occurrences", "with_set"]

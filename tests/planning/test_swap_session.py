@@ -669,6 +669,8 @@ class TestApply:
         assert entry["date"] == _THURSDAY
         assert entry["week_index"] == rows[0].week_index
         assert entry["duration_minutes"] == result["replacement"]["duration_minutes"]
+        # A replacement is built on its card's own set, whatever set it replaces.
+        assert entry["set_index"] == 0
 
     @pytest.mark.parametrize("status", ["skipped", "unlinked"])
     def test_a_manually_overridden_session_goes_back_to_pending(self, status):

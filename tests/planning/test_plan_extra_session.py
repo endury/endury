@@ -789,6 +789,7 @@ class TestApply:
         entry = next(item for item in mirrored["sessions"] if item["slot_id"] == slot)
         assert entry["date"] == _THURSDAY
         assert "coach_extra" not in entry["workout"]
+        assert entry["set_index"] == 0
         assert [item["date"] for item in mirrored["sessions"]] == sorted(
             item["date"] for item in mirrored["sessions"]
         )
