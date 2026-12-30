@@ -18,7 +18,7 @@ from typing import Any
 from endury.intervals.models import SPORT_TYPE_MAP
 from endury.planner.activity.materialize import activity_display_name
 from endury.planner.foundations.types import ActivityKey
-from endury.planning.materialize_plan import OPTIONAL_TITLE_PREFIX
+from endury.planning.session_card import OPTIONAL_TITLE_PREFIX
 
 #: Days either side of the activity a planned session may sit and still be
 #: offered as the one it was: a session moved up or done late in its week.

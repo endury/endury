@@ -2,42 +2,24 @@
 
 Bridges the planner's hours-space output (``PlacedSession`` +
 ``ActivityAssignment``) to the frontend/persistence session shape
-(``SerializedSessionPayload``): each assignment's hours become a target
-TSS via the activity's own physics, the activity builds its structured
-workout, and the existing session serializer produces the wire payload.
+(``SerializedSessionPayload``): each assignment names its card, set and
+minutes, and :mod:`endury.planning.session_card` builds the payload.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import date, timedelta
-from typing import Any
 
 from endury.common import clock
-from endury.intervals.workout_dsl import stored_thresholds
 from endury.planner.activity import ensure_registry_loaded, get_activity
-from endury.planner.activity.materialize import (
-    activity_brief,
-    activity_display_name,
-    assignment_target_tss,
-)
-from endury.planner.activity.sets import set_index, set_occurrences, with_set
-from endury.planner.activity.steps import session_coaching_notes
-from endury.planner.foundations.types import (
-    ActivityFamily,
-    ActivityKey,
-    PlacedSession,
-    SessionOrigin,
-    WeekMode,
-)
+from endury.planner.activity.sets import set_index, set_occurrences
+from endury.planner.foundations.types import ActivityKey, PlacedSession, WeekMode
 from endury.planner.pipeline import PlanResult
 from endury.planner.sessions.why import compose_why_details
-from endury.planning.wire.sessions import serialize_planned_session
+from endury.planning.session_card import build_session_payload
 from endury.planning.wire.types import SerializedSessionPayload
 from endury.training.load import ResolverProtocol
-
-#: The title prefix of an optional session (R-SESS-037).
-OPTIONAL_TITLE_PREFIX = "Optional: "
 
 
 def drop_past(
@@ -95,65 +77,31 @@ def materialize_sessions(
     ordered = sorted(result.assignments, key=lambda a: (a.date.isoformat(), a.slot_id))
 
     # A session type that recurs rotates through its sets.
-    built: dict[str, tuple[Any, Any, float, float]] = {}
     occurrences = set_occurrences(ordered, before)
-    for assignment in ordered:
-        activity = with_set(
-            get_activity(assignment.activity_key), occurrences[assignment.slot_id]
-        )
-        target_tss = assignment_target_tss(activity, assignment.target_hours, resolver)
-        workout = activity.build(target_tss, resolver=resolver)
-        duration_min = activity.duration_minutes_exact(target_tss, resolver=resolver)
-        built[assignment.slot_id] = (activity, workout, target_tss, duration_min)
-
     why_details = compose_why_details(result, first_day)
 
     payloads: list[SerializedSessionPayload] = []
     for assignment in ordered:
         placed = by_slot[assignment.slot_id]
         week_spec = weeks[placed.week]
-        activity, workout, target_tss, duration_min = built[assignment.slot_id]
-        family = (
-            ActivityFamily.TEST
-            if placed.origin is SessionOrigin.TEST
-            else activity.family
-        )
-
+        minutes = assignment.target_hours * 60.0
         payloads.append(
-            serialize_planned_session(
+            build_session_payload(
+                get_activity(assignment.activity_key),
+                minutes,
+                resolver,
+                goal,
                 slot_id=assignment.slot_id,
                 session_date=assignment.date,
                 week_index=placed.week,
                 phase_type=week_spec.phase.value,
-                sport=placed.sport.value,
-                activity_key=assignment.activity_key.value,
-                family=activity.family.value,
                 is_recovery_week=week_spec.mode is WeekMode.RECOVERY,
-                coaching_intent=activity_brief(assignment.activity_key, family),
-                hardness=activity.hardness,
-                workout=workout,
-                # An optional session (R-SESS-037) says so in its title, on
-                # the card and on the intervals.icu calendar.
-                workout_name=(OPTIONAL_TITLE_PREFIX if placed.optional_reason else "")
-                + activity_display_name(assignment.activity_key),
-                target_tss=target_tss,
-                achieved_tss=activity.achieved_tss(target_tss, resolver=resolver),
-                duration_minutes=duration_min,
-                duration_target_minutes=round(assignment.target_hours * 60.0, 1),
-                tid_fractions=activity.tid_fractions(target_tss, resolver=resolver),
-                coaching_notes=session_coaching_notes(
-                    activity,
-                    workout,
-                    duration_min=duration_min,
-                    resolver=resolver,
-                    goal=goal,
-                ),
-                why_details=why_details.get(assignment.slot_id, []),
-                optional=placed.optional_reason is not None,
+                duration_target_minutes=minutes,
                 set_index=set_index(
                     assignment.activity_key, occurrences[assignment.slot_id]
                 ),
-                built_on=stored_thresholds(placed.sport, resolver),
+                why_details=why_details.get(assignment.slot_id, []),
+                optional=placed.optional_reason is not None,
             )
         )
     return payloads

@@ -27,14 +27,9 @@ from datetime import date, timedelta
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
-from endury.intervals.workout_dsl import stored_thresholds
 from endury.planner.activity.capabilities import ActivityStimulusTag
-from endury.planner.activity.materialize import (
-    activity_brief,
-    activity_display_name,
-)
+from endury.planner.activity.materialize import activity_display_name
 from endury.planner.activity.registry import ensure_registry_loaded, get_activity
-from endury.planner.activity.steps import session_coaching_notes
 from endury.planner.foundations.types import (
     ActivityFamily,
     ActivityKey,
@@ -53,6 +48,7 @@ from endury.planning.commit_plan import (
 from endury.planning.generate_plan import SOLVER_VERSION
 from endury.planning.load_planner_metrics import PlannerRepos
 from endury.planning.plan_directives import PlanDirectives, parse_directives
+from endury.planning.session_card import build_session_payload
 from endury.planning.swap_session import (
     _beyond_this_week,
     _percent,
@@ -60,10 +56,7 @@ from endury.planning.swap_session import (
     _week_bounds,
     open_test_refusal,
 )
-from endury.planning.wire.sessions import (
-    build_commit_session_rows,
-    serialize_planned_session,
-)
+from endury.planning.wire.sessions import build_commit_session_rows
 from endury.planning.wire.types import SerializedSessionPayload
 from endury.planning.wire.weekly import build_weekly_summary
 
@@ -73,6 +66,9 @@ if TYPE_CHECKING:
     from endury.planning.schedule_workout import AdHocWorkout
 
 logger = logging.getLogger(__name__)
+
+#: The sentence an extra's intent ends on.
+_REQUEST_NOTE = "Added on request as an extra session, on top of the week as planned."
 
 #: A week may carry at most this fraction more TSS than the solver sized it
 #: for. An extra is load the macro solver never sized, so it rides on top of
@@ -451,7 +447,7 @@ def _materialize(
 ) -> SerializedSessionPayload:
     """Serialize the built workout as the plan row it is about to become.
 
-    The workout itself is the one ``plan_ad_hoc_workout`` already built, so
+    Built from the length ``plan_ad_hoc_workout`` built its workout from, so
     the numbers the reply quotes are the numbers that were written and
     pushed. Its hours-space base is the realized duration: an extra has no
     menu prescription behind it to scale from.
@@ -466,7 +462,6 @@ def _materialize(
     Returns:
         The materialized session payload — an extra only by its slot id.
     """
-    activity = computed.activity
     entry = next(
         (
             item
@@ -475,41 +470,21 @@ def _materialize(
         ),
         {},
     )
-    payload = serialize_planned_session(
+    return build_session_payload(
+        computed.activity,
+        computed.requested_minutes,
+        computed.resolver,
+        GoalType(str(plan.goal_type)),
         slot_id=slot_id,
         session_date=computed.day,
         week_index=week_index,
         phase_type=phase_type,
-        sport=activity.sport.value,
-        activity_key=activity.key.value,
-        family=activity.family.value,
         is_recovery_week=bool(entry.get("is_recovery_week")),
-        coaching_intent=(
-            f"{activity_brief(activity.key, activity.family)} Added on request "
-            "as an extra session, on top of the week as planned."
-        ),
-        hardness=activity.hardness,
-        workout=computed.workout,
-        workout_name=activity_display_name(activity.key),
-        target_tss=computed.target_tss,
-        achieved_tss=computed.achieved_tss,
-        duration_minutes=computed.duration_minutes,
         duration_target_minutes=computed.duration_minutes,
-        tid_fractions=activity.tid_fractions(
-            computed.target_tss, resolver=computed.resolver
-        ),
-        coaching_notes=session_coaching_notes(
-            activity,
-            computed.workout,
-            duration_min=computed.duration_minutes,
-            resolver=computed.resolver,
-            goal=GoalType(str(plan.goal_type)),
-        ),
         # An ad-hoc extra has no menu rationale behind it.
         why_details=(),
-        built_on=stored_thresholds(activity.sport, computed.resolver),
+        request_note=_REQUEST_NOTE,
     )
-    return payload
 
 
 def plan_extra_session(

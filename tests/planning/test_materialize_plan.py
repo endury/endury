@@ -309,6 +309,23 @@ def test_every_session_records_the_thresholds_its_card_is_built_on() -> None:
     assert kept["built_on"] == payloads[0]["built_on"]
 
 
+def test_the_booked_minutes_are_stored_as_the_card_was_built_on_them() -> None:
+    """A trim and its restore size a session from its stored minutes.
+
+    Rounded to a tenth of a minute they built another card for some sessions:
+    a tempo ride planned as 2 x 13 minutes came back as 2 x 12.
+    """
+    result = _ironman_result()
+    exact = {a.slot_id: a.target_hours * 60.0 for a in result.assignments}
+    assert any(minutes != round(minutes, 1) for minutes in exact.values())
+    payloads = materialize_sessions(result, None)
+    assert {p["slot_id"]: p["duration_target_minutes"] for p in payloads} == exact
+
+    # The page hands the plan back on commit: the minutes come back the same.
+    kept = GenerateSuccess(sessions=payloads).model_dump()["sessions"]
+    assert {p["slot_id"]: p["duration_target_minutes"] for p in kept} == exact
+
+
 def test_a_30_15_ride_keeps_its_15_second_recoveries() -> None:
     """A short step rounds to 5 s on the wire, so 30/15 is not pushed as 30/20."""
     from endury.planning.wire.workout_steps import _serialize_workout_step
@@ -323,7 +340,7 @@ def test_a_30_15_ride_keeps_its_15_second_recoveries() -> None:
 
 def test_an_optional_session_says_so_in_its_title_and_why() -> None:
     """R-SESS-037: the card and the pushed event name an optional session."""
-    from endury.planning.materialize_plan import OPTIONAL_TITLE_PREFIX
+    from endury.planning.session_card import OPTIONAL_TITLE_PREFIX
 
     result = _small_runner_result()
     optional = {s.slot_id: s for s in result.sessions if s.optional_reason}

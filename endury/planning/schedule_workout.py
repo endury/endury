@@ -79,6 +79,7 @@ class AdHocWorkout:
         day: The calendar date to schedule it on.
         activity: The resolved activity definition.
         workout: The built structured workout.
+        requested_minutes: The length asked for, which the workout is sized to.
         duration_minutes: Realized duration in minutes.
         target_tss: The TSS the workout was sized to.
         achieved_tss: TSS after deterministic quantization.
@@ -90,6 +91,7 @@ class AdHocWorkout:
     day: date
     activity: ActivityDefinition
     workout: StructuredWorkout
+    requested_minutes: float
     duration_minutes: float
     target_tss: float
     achieved_tss: float
@@ -226,6 +228,7 @@ def plan_ad_hoc_workout(
         day=day,
         activity=activity,
         workout=workout,
+        requested_minutes=duration_minutes,
         duration_minutes=realized_minutes,
         target_tss=target_tss,
         achieved_tss=achieved_tss,

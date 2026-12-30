@@ -56,6 +56,12 @@ behind each line is in the git history.
 
 ### Fixed
 
+- Restoring a week you made easier brings back the sessions as the plan had
+  them. Some came back one repeat longer or shorter: a tempo ride planned as
+  2 x 13 minutes returned as 2 x 12. A plan made before this update can
+  still do that until it is replanned.
+- A session you swapped in or added keeps the sentence that says so when
+  its week is made easier or restored.
 - A session changed after your thresholds moved goes to your watch at the
   intensity its card shows. When you made a week easier or restored it,
   swapped a session or added one after your FTP, threshold pace or threshold

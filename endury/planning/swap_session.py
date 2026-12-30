@@ -24,21 +24,14 @@ from datetime import date, timedelta
 from typing import Any
 
 from endury.common import clock
-from endury.intervals.workout_dsl import stored_thresholds
 from endury.planner.activity import (
     build_catalog_enum,
     ensure_registry_loaded,
     get_activity,
 )
-from endury.planner.activity.materialize import (
-    activity_brief,
-    activity_display_name,
-    assignment_target_tss,
-    capability_caveat,
-)
+from endury.planner.activity.materialize import capability_caveat
 from endury.planner.activity.select import VALID_INTENTS, pick_for_intent
 from endury.planner.activity.shapes.base import ActivityDefinition
-from endury.planner.activity.steps import session_coaching_notes
 from endury.planner.foundations.types import (
     ActivityFamily,
     ActivityKey,
@@ -65,12 +58,9 @@ from endury.planning.commit_plan import (
 )
 from endury.planning.generate_plan import SOLVER_VERSION
 from endury.planning.load_planner_metrics import PlannerRepos, get_planner_load_context
-from endury.planning.materialize_plan import OPTIONAL_TITLE_PREFIX
 from endury.planning.no_plan import NO_ACTIVE_PLAN_MESSAGE
-from endury.planning.wire.sessions import (
-    build_commit_session_rows,
-    serialize_planned_session,
-)
+from endury.planning.session_card import build_session_payload
+from endury.planning.wire.sessions import build_commit_session_rows
 from endury.planning.wire.types import SerializedSessionPayload
 
 logger = logging.getLogger(__name__)
@@ -433,46 +423,24 @@ def _materialize(
         ),
         {},
     )
-    target_tss = assignment_target_tss(activity, minutes / 60.0, resolver)
-    workout = activity.build(target_tss, resolver=resolver)
-    duration_min = activity.duration_minutes_exact(target_tss, resolver=resolver)
-    replaced = _title(row)
-    return serialize_planned_session(
+    return build_session_payload(
+        activity,
+        minutes,
+        resolver,
+        GoalType(str(plan.goal_type)),
         slot_id=str(row.slot_id),
         session_date=redate.day if redate else date.fromisoformat(str(row.date)),
         week_index=int(row.week_index),
         phase_type=str(row.phase_type),
-        sport=activity.sport.value,
-        activity_key=activity.key.value,
-        family=activity.family.value,
         is_recovery_week=bool(entry.get("is_recovery_week")),
-        coaching_intent=(
-            f"{activity_brief(activity.key, activity.family)} Swapped in on "
-            f"request for the planned {replaced}."
-        ),
-        hardness=activity.hardness,
-        workout=workout,
-        workout_name=(OPTIONAL_TITLE_PREFIX if getattr(row, "optional", False) else "")
-        + activity_display_name(activity.key),
-        target_tss=target_tss,
-        achieved_tss=activity.achieved_tss(target_tss, resolver=resolver),
-        duration_minutes=duration_min,
         # The swap redefines the session, so its hours-space base becomes the
         # duration the athlete asked for — a later adjust_current_week scales
         # from this, not from the retired prescription.
         duration_target_minutes=minutes,
-        tid_fractions=activity.tid_fractions(target_tss, resolver=resolver),
-        coaching_notes=session_coaching_notes(
-            activity,
-            workout,
-            duration_min=duration_min,
-            resolver=resolver,
-            goal=GoalType(str(plan.goal_type)),
-        ),
         # An ad-hoc replacement has no menu rationale behind it.
         why_details=(),
         optional=getattr(row, "optional", False),
-        built_on=stored_thresholds(activity.sport, resolver),
+        request_note=f"Swapped in on request for the planned {_title(row)}.",
     )
 
 

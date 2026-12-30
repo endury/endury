@@ -101,7 +101,8 @@ points at `create_plan`.
 | `schedule_workout.py`, `plan_extra_session.py` | `schedule_workout`; the coach-extra row and its guards. |
 | `unschedule_workout.py` | Removes the coach's own bookings; `pause_without_plan`. |
 | `plan_directives.py` | `PlanDirectives`: parse, apply and merge the windows. |
-| `materialize_plan.py` | A planner result into the stored session shape: steps, notes, loads. |
+| `materialize_plan.py` | A planner result into the stored session shape. |
+| `session_card.py` | Builds one session's card and payload: steps, notes, loads, intent. |
 | `brief/` | The brief sheet for a coming session or race: form, proven efforts, fuel, kit, routes, a race time range, the success rubric. |
 | `projections.py` | Daily CTL and TSB projections for a plan. |
 | `race_book.py` | Syncs a plan's races into `athlete_goals` on every commit and replan, never overwriting a name. |

@@ -209,12 +209,11 @@ Status legend: `[x]` holds · `[!]` violated (see Known violations) · `[~]` par
   the first set and record 0. An entry stored without the record takes the
   set whose full-length rebuild has its stored card's layout (the steps
   without their targets, tried 0.05 min either side of the rounded stored
-  minutes), else the first: on the plans on offer that finds 210 of 211
-  later-set cards, and still does after a power, pace or heart-rate
-  threshold has moved. It does not find a session an earlier version already
-  trimmed or restored, and it finds a swim only while its CSS is nearly the
-  plan's: of the 92 later-set swims built at 1:35 per 100 m, 42 to 52 after
-  a move of 1 s, 18 or none after 2 s, and none from 5 s or when a CSS first
+  minutes), else the first: that finds a later-set card also after a power,
+  pace or heart-rate threshold has moved. It does not find a session an
+  earlier version already trimmed or restored, and it finds a swim only while
+  its CSS is nearly the plan's: about half of them after a move of 1 s per
+  100 m, none from 5 s or when a CSS first
   arrives; those take the first set, as every session did before, and so
   does a long sweet-spot ride stored with one block before 2026-12-30, a
   card its set no longer builds. These
@@ -222,14 +221,29 @@ Status legend: `[x]` holds · `[!]` violated (see Known violations) · `[~]` par
   a plan begun mid-week, a moved session, a swap and an extra session each
   shift the count. The record names a set by its position, so a set inserted
   into a table, reordered or removed moves a stored session at its next
-  rebuild. Two residuals stay. A restore can still move a card by a rep,
-  because the stored minutes are rounded to a tenth (83 of 1,255 sessions on
-  the plans on offer, 21 with other steps). And a trim can take a block off
+  rebuild. A stored session MUST hold what its card
+  is built from: its activity, its set (`set_index`), its booked minutes
+  unrounded (`duration_target_minutes`; until 2026-12-31 rounded to a tenth,
+  which by itself moved a restored card by a rep), the thresholds it is built
+  on (`built_on`) and, for a swap or an extra session, the sentence that says
+  the athlete asked for it (`request_note`). `build_session_payload` in
+  `endury/planning/session_card.py` MUST be the one place that builds a
+  stored session: a plan's, a trimmed and a restored one, a swap and an
+  extra session (`tests/planning/test_session_card.py`), so at unchanged
+  thresholds a restore MUST give back every session of a plan as it was
+  (`test_a_restore_changes_no_week_of_a_whole_plan`), and a trimmed or
+  restored swap or extra keeps its sentence (`TestRequestNote`). An extra's
+  booked minutes are the length its card came out at (a request beyond the
+  card's range is cut to it), so a trim scales from the card;
+  a plan stored before keeps its rounded minutes until it is replanned. One
+  residual stays: a trim can take a block off
   a long sweet-spot ride of three where the first set shortened every
   block: its sets 3-5 build two blocks up to about 213-235 min, so the
-  Ironman plan's third ride (3 x 21) is 2 x 24 at -5 %, and 11 of the 25
-  rides on offer hold a block less than planned at -20 %, none of them one
-  block. Until
+  Ironman plan's third ride (3 x 21) is 2 x 24 at -5 %. That ride's block
+  count also changes back and forth within a few minutes at some lengths, and
+  fixed-rep cards sit a few minutes off some bookings: `KNOWN` in
+  `tests/planner/test_set_ranges.py` lists every such case over each set's
+  whole range of lengths, and the list may shrink, never grow. Until
   2026-12-28 these rebuilds used the first set, so a restore brought the
   Ironman plan's fifth long sweet-spot ride back as 3 x 20 min instead of
   3 x 27.

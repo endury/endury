@@ -21,6 +21,7 @@ from endury.planner.foundations.types import (
     RaceGoal,
 )
 from endury.planning import adjust_week as mod
+from endury.planning import schedule_workout, swap_session
 from endury.planning.adjust_week import (
     MAX_REDUCE_PERCENT,
     adjust_current_week,
@@ -34,10 +35,11 @@ from endury.planning.commit_plan import (
 from endury.planning.materialize_plan import materialize_sessions
 from endury.planning.no_plan import NO_ACTIVE_PLAN_MESSAGE
 from endury.planning.replan_window import next_monday
-from endury.planning.wire.requests import ScheduleRequest
+from endury.planning.wire.requests import GenerateSuccess, ScheduleRequest
 from endury.planning.wire.sessions import build_commit_session_rows
 from endury.planning.wire.workout_steps import _headline_duration_minutes
 from endury.training.load import LoadMetricContext
+from endury.wiring.container import RepositoryContainer
 
 _PLAN_ID = 7
 _PLAN_START = "2026-03-09"  # a Monday
@@ -851,12 +853,12 @@ class TestRotatingSets:
         assert _written_blocks(repos) == self._blocks(250.0, 0)
         assert _recorded_set(repos) == 0
 
-    def test_at_the_planners_exact_minutes_a_restore_changes_no_week_of_a_plan(self):
+    def test_a_restore_changes_no_week_of_a_whole_plan(self):
         """Every card of a real plan, fed back through the verb, is itself.
 
-        The rows carry the planner's unrounded minutes, which a stored plan
-        does not: it holds them rounded to a tenth of a minute, and that moves
-        a few cards by itself.
+        The rows carry the minutes the plan stores. Rounded to a tenth of a
+        minute, as they were before 2026-12-31, they changed 12 of this plan's
+        145 sessions by themselves.
         """
         start = date(2026, 1, 5)
         race = start + timedelta(weeks=16, days=-1)
@@ -867,7 +869,6 @@ class TestRotatingSets:
                 ambition=AmbitionLevel.MODERATE,
             )
         )
-        exact = {a.slot_id: a.target_hours * 60.0 for a in result.assignments}
         rows = []
         for index, payload in enumerate(materialize_sessions(result, RESOLVER)):
             insert = build_commit_session_rows([payload])[0]
@@ -886,7 +887,7 @@ class TestRotatingSets:
                     target_tss=insert.target_tss,
                     duration_minutes=insert.duration_minutes,
                     workout_json=insert.workout_json,
-                    duration_target_minutes=exact[insert.slot_id],
+                    duration_target_minutes=insert.duration_target_minutes,
                     optional=bool(payload.get("optional")),
                     matched_activity_id=None,
                     status="pending",
@@ -923,6 +924,129 @@ class TestRotatingSets:
             )
             changed += [(c.date, c.title) for c in adjustment.changes]
         assert changed == []
+
+
+# A session changed on the athlete's request says so
+
+
+class TestRequestNote:
+    """The sentence that says a session is there on the athlete's request."""
+
+    _DAY = "2026-05-21"
+
+    @pytest.fixture
+    def repos(self, monkeypatch) -> RepositoryContainer:
+        """A stored plan whose current week holds one booked ride and two runs."""
+        for verb in (swap_session, schedule_workout):
+            monkeypatch.setattr(
+                verb, "get_planner_load_context", lambda _repos: RESOLVER
+            )
+        rows = [
+            _row("bike_threshold", 75.0, self._DAY, session_id=1),
+            _row("run_easy", 60.0, "2026-05-22", session_id=2),
+            _row("bike_long", 240.0, "2026-05-23", session_id=3),
+        ]
+        repos = RepositoryContainer.in_memory()
+        plan_id = repos.plan.create(
+            name="Marathon Build",
+            goal_type="running_marathon",
+            goal_date=_RACE,
+            plan_start=_PLAN_START,
+            solve_result_json=json.dumps(_solve(rows)),
+            solver_version="test",
+            input_hash="test",
+        )
+        repos.plan.bulk_insert_sessions(
+            plan_id,
+            build_commit_session_rows([row.committed_payload for row in rows]),
+        )
+        return repos
+
+    def _swap(self, repos: RepositoryContainer) -> str:
+        row = repos.plan.get_sessions_by_date_range(1, self._DAY, self._DAY)[0]
+        result = swap_session.swap_planned_session(
+            repos=repos,
+            session_id=row.id,
+            activity_key="bike_endurance",
+            confirm=True,
+            today=_TODAY,
+        )
+        assert result["status"] == "ok"
+        return str(row.slot_id)
+
+    def _extra(self, repos: RepositoryContainer) -> str:
+        result = schedule_workout.schedule_workout(
+            repos=repos,
+            duration_minutes=45,
+            date_str=self._DAY,
+            activity_key="run_easy",
+            today=_TODAY,
+        )
+        assert result["status"] == "ok"
+        return next(
+            str(row.slot_id)
+            for row in repos.plan.get_sessions(1)
+            if "extra" in str(row.slot_id)
+        )
+
+    def _entry(self, repos: RepositoryContainer, slot_id: str) -> dict:
+        """The stored session, its row and its solve entry telling the same."""
+        solve = json.loads(repos.plan.get_active().solve_result_json)
+        entry = next(e for e in solve["sessions"] if e["slot_id"] == slot_id)
+        row = next(r for r in repos.plan.get_sessions(1) if r.slot_id == slot_id)
+        stored = json.loads(row.workout_json)["coaching_intent"]
+        assert stored == entry["coaching_intent"]
+        return entry
+
+    def _reduce(self, repos: RepositoryContainer, percent: int) -> None:
+        result = adjust_current_week(
+            repos=repos, reduce_percent=percent, confirm=True, client=None, today=_TODAY
+        )
+        assert result["status"] == "ok"
+
+    @pytest.mark.parametrize(
+        ("change", "note"),
+        [
+            (_swap, "Swapped in on request for the planned Threshold Intervals."),
+            (
+                _extra,
+                "Added on request as an extra session, on top of the week as planned.",
+            ),
+        ],
+        ids=["swap", "extra"],
+    )
+    def test_the_sentence_survives_a_trim_and_its_restore(self, repos, change, note):
+        slot_id = change(self, repos)
+        changed = self._entry(repos, slot_id)
+        assert changed["coaching_intent"].endswith(f" {note}")
+
+        self._reduce(repos, 20)
+        trimmed = self._entry(repos, slot_id)["coaching_intent"]
+        assert trimmed == (
+            f"{changed['coaching_intent']} Trimmed to 80% of plan this week at "
+            "your request."
+        )
+
+        self._reduce(repos, 0)
+        restored = self._entry(repos, slot_id)
+        assert restored["coaching_intent"] == changed["coaching_intent"]
+
+        # An undeclared key would be dropped when the page hands a plan back.
+        kept = GenerateSuccess(sessions=[restored]).model_dump()["sessions"][0]
+        assert kept["request_note"] == note
+
+    def test_a_planned_session_and_one_stored_before_the_note_carry_none(self, repos):
+        slot_id = self._swap(repos)
+        solve = json.loads(repos.plan.get_active().solve_result_json)
+        for entry in solve["sessions"]:
+            noted = entry.pop("request_note", None)
+            assert (noted is not None) == (entry["slot_id"] == slot_id)
+        repos.plan.update_solve_result_json(1, json.dumps(solve))
+
+        self._reduce(repos, 20)
+        trimmed = self._entry(repos, slot_id)
+        assert "request_note" not in trimmed
+        assert "on request" not in trimmed["coaching_intent"]
 
 
 # The resolver gate

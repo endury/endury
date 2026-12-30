@@ -251,6 +251,7 @@ def serialize_planned_session(
     optional: bool = False,
     set_index: int = 0,
     built_on: Mapping[str, float] | None = None,
+    request_note: str | None = None,
 ) -> SerializedSessionPayload:
     """Serialize one materialized planner session into the API shape.
 
@@ -285,6 +286,9 @@ def serialize_planned_session(
         set_index: The set the card is built on; 0 for the card's own set.
         built_on: The thresholds the card is built on (``stored_thresholds``);
             left out of the payload when none is known.
+        request_note: The sentence of ``coaching_intent`` that says the
+            session is there on the athlete's request; left out of the
+            payload when there is none.
 
     Returns:
         The serialized session payload.
@@ -338,6 +342,8 @@ def serialize_planned_session(
     }
     if built_on:
         payload["built_on"] = dict(built_on)
+    if request_note:
+        payload["request_note"] = request_note
     return payload
 
 

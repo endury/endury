@@ -9,9 +9,9 @@ Sessions are re-materialized through the activity registry rather than
 scaled in place, always from ``plan_sessions.duration_target_minutes``
 (the planner's own hours-space intent, never rewritten here) and on the
 session's own set, so repeated adjustments do not compound and
-``reduce_percent=0`` restores the committed prescription. The stored minutes
-are rounded to a tenth, so a restored card can differ from the committed
-one by a rep.
+``reduce_percent=0`` restores the committed prescription. A plan stored
+before 2026-12-31 holds its minutes rounded to a tenth, so there a restored
+card can differ from the committed one by a rep.
 """
 
 from __future__ import annotations
@@ -24,16 +24,10 @@ from datetime import date, timedelta
 from typing import Any
 
 from endury.common import clock
-from endury.intervals.workout_dsl import stored_thresholds
 from endury.planner.activity import ensure_registry_loaded, get_activity
-from endury.planner.activity.materialize import (
-    activity_brief,
-    activity_display_name,
-    assignment_target_tss,
-)
-from endury.planner.activity.sets import SET_SCHEMES, with_set
+from endury.planner.activity.materialize import activity_display_name
+from endury.planner.activity.sets import SET_SCHEMES
 from endury.planner.activity.shapes.base import ActivityDefinition
-from endury.planner.activity.steps import session_coaching_notes
 from endury.planner.foundations.types import (
     ActivityKey,
     GoalType,
@@ -49,13 +43,10 @@ from endury.planning.commit_plan import (
 )
 from endury.planning.generate_plan import SOLVER_VERSION
 from endury.planning.load_planner_metrics import PlannerRepos, get_planner_load_context
-from endury.planning.materialize_plan import OPTIONAL_TITLE_PREFIX
 from endury.planning.no_plan import NO_ACTIVE_PLAN_MESSAGE
 from endury.planning.replan_window import next_monday
-from endury.planning.wire.sessions import (
-    build_commit_session_rows,
-    serialize_planned_session,
-)
+from endury.planning.session_card import build_session_payload
+from endury.planning.wire.sessions import build_commit_session_rows
 from endury.planning.wire.types import SerializedSessionPayload
 from endury.planning.wire.weekly import build_weekly_summary
 from endury.training.load import ResolverProtocol
@@ -234,64 +225,49 @@ def _rebuild(
 ) -> SerializedSessionPayload:
     """Re-materialize one session at ``factor`` of its planned duration.
 
-    The loop body of ``materialize_sessions``, fed from the persisted row
-    instead of a fresh pipeline assignment: identity fields come from the
-    row (authoritative after a move), only ``is_recovery_week`` comes from
-    the solve entry.
+    Built like a new plan's session, but fed from the persisted row instead
+    of a fresh pipeline assignment: identity fields come from the row
+    (authoritative after a move), only ``is_recovery_week`` and the request
+    note come from the solve entry.
 
     Args:
         row: The ``plan_sessions`` row being rebuilt.
         entry: The row's twin in the plan's persisted solve payload.
-        activity: The row's activity definition, on the row's own set.
+        activity: The row's registry card.
         factor: Fraction of the planned duration to retain.
         reason_phrase: Why the week was trimmed, for the intent sentence.
         resolver: Athlete threshold resolver.
         goal: The plan's goal type, for goal-gated coaching notes.
-        set_index: The set ``activity`` is on, written back because the
-            rebuilt payload replaces the row's solve entry.
+        set_index: The row's own set, written back because the rebuilt
+            payload replaces the row's solve entry.
 
     Returns:
         The rebuilt session payload.
     """
     base = float(row.duration_target_minutes or row.duration_minutes)
-    hours = base * factor / 60.0
-    target_tss = assignment_target_tss(activity, hours, resolver)
-    workout = activity.build(target_tss, resolver=resolver)
-    duration_min = activity.duration_minutes_exact(target_tss, resolver=resolver)
-    intent = activity_brief(activity.key, activity.family)
-    if factor != 1.0:
-        intent = (
-            f"{intent} Trimmed to {round(factor * 100)}% of plan this week "
-            f"{reason_phrase}."
-        )
-    return serialize_planned_session(
+    trim_note = (
+        f"Trimmed to {round(factor * 100)}% of plan this week {reason_phrase}."
+        if factor != 1.0
+        else None
+    )
+    return build_session_payload(
+        activity,
+        base * factor,
+        resolver,
+        goal,
         slot_id=str(row.slot_id),
         session_date=date.fromisoformat(str(row.date)),
         week_index=int(row.week_index),
         phase_type=str(row.phase_type),
-        sport=str(row.sport),
-        activity_key=str(row.activity_key),
-        family=str(row.family),
         is_recovery_week=bool(entry.get("is_recovery_week")),
-        coaching_intent=intent,
-        hardness=activity.hardness,
-        workout=workout,
-        workout_name=(OPTIONAL_TITLE_PREFIX if getattr(row, "optional", False) else "")
-        + activity_display_name(activity.key),
-        target_tss=target_tss,
-        achieved_tss=activity.achieved_tss(target_tss, resolver=resolver),
-        duration_minutes=duration_min,
         # Never rewritten: the immutable base a later adjustment scales from.
         duration_target_minutes=row.duration_target_minutes,
-        tid_fractions=activity.tid_fractions(target_tss, resolver=resolver),
-        coaching_notes=session_coaching_notes(
-            activity, workout, duration_min=duration_min, resolver=resolver, goal=goal
-        ),
+        set_index=set_index,
         # A rescale does not change why the session exists.
         why_details=json.loads(row.workout_json).get("why_details") or [],
         optional=getattr(row, "optional", False),
-        set_index=set_index,
-        built_on=stored_thresholds(activity.sport, resolver),
+        request_note=entry.get("request_note"),
+        trim_note=trim_note,
     )
 
 
@@ -335,8 +311,8 @@ def _own_set(
     activity: ActivityDefinition,
     resolver: ResolverProtocol | None,
     goal: GoalType,
-) -> tuple[ActivityDefinition, int]:
-    """Put a row's card on the set its plan built it on (R-ACT-024).
+) -> int:
+    """Return the set a row's plan built its card on (R-ACT-024).
 
     The plan builder records the set on the session. An entry stored before
     it did carries none: its set is the one whose full-length rebuild has the
@@ -353,20 +329,21 @@ def _own_set(
         goal: The plan's goal type.
 
     Returns:
-        ``(card, set index)``.
+        The set index.
     """
     recorded = entry.get("set_index")
     if recorded is not None:
-        return with_set(activity, recorded), recorded
+        return int(recorded)
     base = float(row.duration_target_minutes or row.duration_minutes)
     stored = _layout(json.loads(row.workout_json).get("steps") or [])
     for index in range(1, len(SET_SCHEMES.get(activity.key, ())) + 1):
-        card = with_set(activity, index)
         for nudge in (0.0, -0.05, 0.05):
-            rebuilt = _rebuild(row, entry, card, 1.0 + nudge / base, "", resolver, goal)
+            rebuilt = _rebuild(
+                row, entry, activity, 1.0 + nudge / base, "", resolver, goal, index
+            )
             if _layout(rebuilt["workout"]["steps"]) == stored:
-                return card, index
-    return activity, 0
+                return index
+    return 0
 
 
 def _classify(
@@ -425,7 +402,7 @@ def _classify(
             untouched.append(_note(row, title, "no duration on record"))
             continue
 
-        activity, index = _own_set(row, entry, activity, resolver, goal)
+        index = _own_set(row, entry, activity, resolver, goal)
         payload = _rebuild(
             row, entry, activity, factor, reason_phrase, resolver, goal, index
         )

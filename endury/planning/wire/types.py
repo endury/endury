@@ -129,6 +129,10 @@ class SerializedSessionPayload(TypedDict):
     # these. A session stored before 2026-12-31 lacks it and is written on the
     # thresholds the plan was made on.
     built_on: NotRequired[dict[str, float]]
+    # The sentence its intent carries when the athlete asked for the session (a
+    # swap or an extra), kept so that a rebuild says it again. A session of the
+    # plan's own lacks it, and so does one swapped or added before 2026-12-31.
+    request_note: NotRequired[str]
 
 
 class PlannedMetricsPayload(TypedDict):
