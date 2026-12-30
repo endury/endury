@@ -23,10 +23,9 @@ from endury.intervals.models import (
     IntervalsEvent,
 )
 from endury.intervals.push import AD_HOC_EXTERNAL_ID_PREFIX, session_event_plan_id
-from endury.intervals.workout_dsl import SportThresholds
+from endury.intervals.workout_dsl import SportThresholds, sport_thresholds
 from endury.planner.foundations.types import SportType
 from endury.planning.pair_activity import pair_unambiguous
-from endury.planning.schedule_workout import sport_thresholds
 from endury.planning.wire.workout_steps import _serialize_duration
 from endury.training.load import LoadMetricContext
 

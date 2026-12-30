@@ -1116,6 +1116,54 @@ class TestPushPaths:
         repos.plan.update_session_prescription.assert_called_once()
 
 
+def _percent_lines(event: dict) -> list[str]:
+    """The step lines of a pushed workout that carry a percentage."""
+    return [line for line in event["description"].splitlines() if "%" in line]
+
+
+class TestThresholdChange:
+    """A card is built on today's thresholds; its event must be written on them."""
+
+    def test_a_rebuilt_session_records_the_thresholds_it_is_built_on(self):
+        row = _row("bike_threshold", 60.0, "2026-05-21")
+        assert row.committed_payload["built_on"] == {"ftp_watts": 250, "lthr_bpm": 160}
+        run = _row("run_easy", 60.0, "2026-05-21", session_id=502)
+        assert run.committed_payload["built_on"] == {
+            "lthr_bpm": 170,
+            "threshold_pace_sec_per_km": 270.0,
+        }
+
+    def test_a_restore_after_an_ftp_gain_pushes_the_planned_percentages(
+        self, monkeypatch
+    ):
+        rows = [_row("bike_threshold", 60.0, "2026-05-21")]
+        planned = build_plan_events(
+            _PLAN_ID, _solve(rows)["sessions"], [], _ATHLETE_STATE
+        )[0]
+        gained = dataclasses.replace(RESOLVER, cycling_ftp_watts=275.0)
+        monkeypatch.setattr(mod, "get_planner_load_context", lambda _repos: gained)
+        _, repos, client = _harness(rows)
+        result = adjust_current_week(
+            repos=repos,
+            reduce_percent=0,
+            confirm=True,
+            client=client,
+            today=_TODAY,
+        )
+        assert result["status"] == "ok"
+        event = client.bulk_upsert_events.call_args.args[0][0]
+        # The card moved to the watts of 275; the watch reads percentages, and
+        # those are the planned ones, not the planned ones times 275 / 250.
+        assert _percent_lines(event) == _percent_lines(planned)
+
+        mirrored = json.loads(repos.plan.update_solve_result_json.call_args.args[1])
+        entry = mirrored["sessions"][0]
+        assert entry["built_on"] == {"ftp_watts": 275, "lthr_bpm": 160}
+        # "Sync now" renders the stored session on the plan's saved thresholds.
+        resynced = build_plan_events(_PLAN_ID, [entry], [], _ATHLETE_STATE)[0]
+        assert resynced["description"] == event["description"]
+
+
 class TestPushedWorkoutMatchesTheStoredOne:
     def test_the_dsl_describes_the_trimmed_session(self):
         rows = [_row("run_easy", 60.0, "2026-05-21")]

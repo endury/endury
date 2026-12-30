@@ -156,7 +156,11 @@ then power; cycling: power, then HR; swimming: swim pace, then HR). An effort-le
 pace is the flat-ground equivalent of an effort the hill runs. **Percent-of-threshold
 for power (FTP), run pace (threshold pace), and HR (LTHR) when the relevant threshold
 is known; absolute otherwise (esp. swim /100m pace is fine absolute — but prefer
-`% Pace` when CSS known).** Round percentages to whole numbers. Zone numbers from our TargetDef map to
+`% Pace` when CSS known).** The threshold a percentage is taken of is the one the
+card was built on, stored with the session as `built_on` (`stored_thresholds`): a
+trim, a swap, an extra session and a replan build on the live thresholds, not on
+the ones saved with the plan; a session stored before 2026-12-31 has none and is
+written on the plan's. Round percentages to whole numbers. Zone numbers from our TargetDef map to
 percent ranges via the athlete's band-spec (`endury/training/zones.py`) — never emit
 `Z<N>` (athletes customize their zone schemes; percent is scheme-independent).
 The zone *number* a card shows is the athlete's own, read off the sport-settings

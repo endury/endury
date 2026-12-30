@@ -29,9 +29,10 @@ whole numbers, and repeat blocks carry a blank line before and after.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 from endury.planner.foundations.types import SportType
+from endury.training.load import ResolverProtocol
 from endury.training.workout import (
     DurationDef,
     StructuredWorkout,
@@ -55,10 +56,53 @@ class SportThresholds:
     zone-band percentage or, failing that, to absolute units.
     """
 
-    ftp_watts: int | None = None
-    lthr_bpm: int | None = None
+    ftp_watts: float | None = None
+    lthr_bpm: float | None = None
     threshold_pace_sec_per_km: float | None = None
     css_sec_per_100m: float | None = None
+
+
+def sport_thresholds(
+    sport: SportType, resolver: ResolverProtocol | None
+) -> SportThresholds:
+    """Translate the live resolver into one sport's DSL push thresholds."""
+    if resolver is None:
+        return SportThresholds()
+    if sport is SportType.RUNNING:
+        pace = resolver.running_threshold_pace_min_per_km
+        return SportThresholds(
+            lthr_bpm=resolver.running_lthr_bpm,
+            threshold_pace_sec_per_km=pace * 60.0 if pace else None,
+        )
+    if sport is SportType.CYCLING:
+        ftp = resolver.cycling_ftp_watts
+        return SportThresholds(
+            ftp_watts=int(ftp) if ftp else None,
+            lthr_bpm=resolver.cycling_lthr_bpm,
+        )
+    return SportThresholds(css_sec_per_100m=resolver.swim_css_sec_per_100m)
+
+
+def stored_thresholds(
+    sport: SportType, resolver: ResolverProtocol | None
+) -> dict[str, float]:
+    """Return the thresholds a card is built on, as its session stores them.
+
+    A card holds watts, paces and heart rates; the calendar push writes them
+    as percentages of the thresholds they came from. Those are the live ones
+    of the day the card was built, not the ones the plan was made on: a week
+    trim, a swap, an extra session and a replan all build on today's.
+
+    Args:
+        sport: The session's sport.
+        resolver: The live thresholds the card is built on, or None.
+
+    Returns:
+        The known thresholds of the sport by ``SportThresholds`` field; empty
+        without any, when the card holds no absolute target either.
+    """
+    thresholds = asdict(sport_thresholds(sport, resolver))
+    return {name: value for name, value in thresholds.items() if value}
 
 
 #: Lowest percentage emitted for a zone-1 band.  ``HR_BAND_SPECS`` and

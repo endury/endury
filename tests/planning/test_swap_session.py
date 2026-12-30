@@ -765,6 +765,39 @@ class TestPushPaths:
         repos.plan.update_session_swap.assert_called_once()
 
 
+class TestThresholdChange:
+    def test_the_watch_reads_the_same_percentages_after_an_ftp_gain(self, monkeypatch):
+        """The card is built on today's FTP, so its event is written on it."""
+
+        def pushed(resolver: LoadMetricContext) -> tuple[dict, dict]:
+            monkeypatch.setattr(
+                mod, "get_planner_load_context", lambda _repos: resolver
+            )
+            _, repos, client = _harness(_big_week())
+            _swap(repos, client=client, confirm=True, session_id=602)
+            mirrored = json.loads(repos.plan.update_solve_result_json.call_args.args[1])
+            entry = next(
+                item
+                for item in mirrored["sessions"]
+                if item["activity_key"] != "bike_long" and item["sport"] == "cycling"
+            )
+            return client.bulk_upsert_events.call_args.args[0][0], entry
+
+        def percent_lines(event: dict) -> list[str]:
+            return [line for line in event["description"].splitlines() if "%" in line]
+
+        before, _ = pushed(RESOLVER)
+        gained = LoadMetricContext(
+            cycling_ftp_watts=275.0,
+            cycling_lthr_bpm=160,
+            threshold_updated_at=date(2026, 5, 1),
+        )
+        after, entry = pushed(gained)
+        assert percent_lines(before)
+        assert percent_lines(after) == percent_lines(before)
+        assert entry["built_on"] == {"ftp_watts": 275, "lthr_bpm": 160}
+
+
 class TestCoachContext:
     def test_the_coach_summary_is_rebuilt_after_the_swap(self):
         _, repos, _ = _harness(_big_week(), with_client=False)

@@ -8,8 +8,6 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from endury.intervals.workout_dsl import SportThresholds
-from endury.planner.foundations.types import SportType
 from endury.planning import schedule_workout as mod
 from endury.planning.commit_plan import PUSH_SKIPPED_MESSAGE
 from endury.planning.schedule_workout import schedule_workout
@@ -234,34 +232,3 @@ class TestCapabilityCaveat:
         result = _schedule(_repos(), client=_client(), sport="swimming", intent="easy")
         assert result["workout"]["activity_key"] == "swim_endurance"
         assert not any("taper" in c for c in result["caveats"])
-
-
-class TestSportThresholds:
-    """Direct unit coverage of the resolver -> DSL threshold mapping."""
-
-    def test_no_resolver_is_all_none(self):
-        assert mod.sport_thresholds(SportType.RUNNING, None) == SportThresholds()
-
-    def test_running_maps_pace_and_lthr(self):
-        thresholds = mod.sport_thresholds(SportType.RUNNING, RESOLVER)
-        assert thresholds.threshold_pace_sec_per_km == 270.0
-        assert thresholds.lthr_bpm == 170
-
-    def test_running_without_a_pace_leaves_it_unset(self):
-        resolver = LoadMetricContext(running_lthr_bpm=170)
-        thresholds = mod.sport_thresholds(SportType.RUNNING, resolver)
-        assert thresholds.threshold_pace_sec_per_km is None
-
-    def test_cycling_maps_ftp_and_lthr(self):
-        thresholds = mod.sport_thresholds(SportType.CYCLING, RESOLVER)
-        assert thresholds.ftp_watts == 250
-        assert thresholds.lthr_bpm == 160
-
-    def test_cycling_without_ftp_leaves_it_unset(self):
-        resolver = LoadMetricContext(cycling_lthr_bpm=160)
-        thresholds = mod.sport_thresholds(SportType.CYCLING, resolver)
-        assert thresholds.ftp_watts is None
-
-    def test_swimming_maps_css(self):
-        thresholds = mod.sport_thresholds(SportType.SWIMMING, RESOLVER)
-        assert thresholds.css_sec_per_100m == 95.0

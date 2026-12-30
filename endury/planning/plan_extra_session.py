@@ -27,6 +27,7 @@ from datetime import date, timedelta
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+from endury.intervals.workout_dsl import stored_thresholds
 from endury.planner.activity.capabilities import ActivityStimulusTag
 from endury.planner.activity.materialize import (
     activity_brief,
@@ -506,6 +507,7 @@ def _materialize(
         ),
         # An ad-hoc extra has no menu rationale behind it.
         why_details=(),
+        built_on=stored_thresholds(activity.sport, computed.resolver),
     )
     return payload
 

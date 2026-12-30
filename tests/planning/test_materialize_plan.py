@@ -23,6 +23,7 @@ from endury.planner.phase.phase_planner import plan_phases
 from endury.planning.materialize_plan import materialize_sessions
 from endury.planning.wire.macro import serialize_macro_plan
 from endury.planning.wire.requests import GenerateSuccess
+from endury.training.load import LoadMetricContext
 
 _MONDAY = date(2026, 1, 5)
 
@@ -280,6 +281,32 @@ def test_every_session_records_the_set_its_card_is_built_on() -> None:
     )
     kept = GenerateSuccess(sessions=[later]).model_dump()["sessions"][0]
     assert kept["set_index"] == later["set_index"]
+
+
+def test_every_session_records_the_thresholds_its_card_is_built_on() -> None:
+    """The calendar push writes a card's watts and paces as percentages of these."""
+    resolver = LoadMetricContext(
+        running_threshold_pace_min_per_km=4.5,
+        running_lthr_bpm=170,
+        cycling_ftp_watts=250.0,
+        cycling_lthr_bpm=160,
+        swim_css_sec_per_100m=95.0,
+    )
+    payloads = materialize_sessions(_ironman_result(), resolver)
+    assert {p["sport"]: p["built_on"] for p in payloads} == {
+        "running": {"lthr_bpm": 170, "threshold_pace_sec_per_km": 270.0},
+        "cycling": {"ftp_watts": 250, "lthr_bpm": 160},
+        "swimming": {"css_sec_per_100m": 95.0},
+    }
+
+    # Without thresholds a card holds none, and the push reads the plan's own.
+    assert all(
+        "built_on" not in p for p in materialize_sessions(_ironman_result(), None)
+    )
+
+    # The page hands the plan back on commit; an undeclared key would be dropped.
+    kept = GenerateSuccess(sessions=[payloads[0]]).model_dump()["sessions"][0]
+    assert kept["built_on"] == payloads[0]["built_on"]
 
 
 def test_a_30_15_ride_keeps_its_15_second_recoveries() -> None:

@@ -24,6 +24,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from endury.common import clock
+from endury.intervals.workout_dsl import stored_thresholds
 from endury.planner.activity import (
     build_catalog_enum,
     ensure_registry_loaded,
@@ -471,6 +472,7 @@ def _materialize(
         # An ad-hoc replacement has no menu rationale behind it.
         why_details=(),
         optional=getattr(row, "optional", False),
+        built_on=stored_thresholds(activity.sport, resolver),
     )
 
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Any
 
@@ -250,6 +250,7 @@ def serialize_planned_session(
     why_details: Sequence[str] = (),
     optional: bool = False,
     set_index: int = 0,
+    built_on: Mapping[str, float] | None = None,
 ) -> SerializedSessionPayload:
     """Serialize one materialized planner session into the API shape.
 
@@ -282,6 +283,8 @@ def serialize_planned_session(
         why_details: Athlete-facing "why this session" paragraphs.
         optional: The session is optional, outside the plan's load.
         set_index: The set the card is built on; 0 for the card's own set.
+        built_on: The thresholds the card is built on (``stored_thresholds``);
+            left out of the payload when none is known.
 
     Returns:
         The serialized session payload.
@@ -290,7 +293,7 @@ def serialize_planned_session(
     steps = [_serialize_workout_step(step) for step in workout.steps]
     workout_payload: WorkoutPayload = {"name": workout_name, "steps": steps}
     step_minutes = _headline_duration_minutes(steps)
-    return {
+    payload: SerializedSessionPayload = {
         "slot_id": slot_id,
         "date": session_date.isoformat(),
         "week_index": week_index,
@@ -333,6 +336,9 @@ def serialize_planned_session(
         "optional": optional,
         "set_index": set_index,
     }
+    if built_on:
+        payload["built_on"] = dict(built_on)
+    return payload
 
 
 def build_commit_session_rows(

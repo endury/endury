@@ -56,6 +56,12 @@ behind each line is in the git history.
 
 ### Fixed
 
+- A session changed after your thresholds moved goes to your watch at the
+  intensity its card shows. When you made a week easier or restored it,
+  swapped a session or added one after your FTP, threshold pace or threshold
+  heart rate had changed, its targets were sent too hard after a gain and too
+  easy after a loss, by as much as the threshold had moved. The same held for
+  a replanned session sent again with Sync now.
 - An account used with an API key on one device and Connect intervals.icu on
   another no longer keeps two copies of its data. Once a device connects, the
   account belongs to that sign-in: the others open read-only until they

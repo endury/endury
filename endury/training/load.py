@@ -41,6 +41,11 @@ class ResolverProtocol(Protocol):
         ...  # pragma: no cover
 
     @property
+    def running_lthr_bpm(self) -> int | None:
+        """Running lactate threshold heart rate in bpm, or None if unknown."""
+        ...  # pragma: no cover
+
+    @property
     def running_ftp_watts(self) -> float | None:
         """Running FTP (Stryd/Garmin) in watts, or None if unknown."""
         ...  # pragma: no cover

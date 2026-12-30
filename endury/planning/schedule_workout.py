@@ -27,7 +27,7 @@ from typing import Any
 
 from endury.common import clock
 from endury.intervals.push import ad_hoc_event, ad_hoc_external_id
-from endury.intervals.workout_dsl import SportThresholds, workout_to_dsl
+from endury.intervals.workout_dsl import sport_thresholds, workout_to_dsl
 from endury.planner.activity import (
     build_catalog_enum,
     ensure_registry_loaded,
@@ -247,27 +247,6 @@ def _flat_step_to_dict(step: FlatStep) -> dict[str, Any]:
         "distance_m": round(step.distance_m) if step.distance_m else None,
         "zone_numbers": step.zone_numbers,
     }
-
-
-def sport_thresholds(
-    sport: SportType, resolver: LoadMetricContext | None
-) -> SportThresholds:
-    """Translate the live resolver into one sport's DSL push thresholds."""
-    if resolver is None:
-        return SportThresholds()
-    if sport is SportType.RUNNING:
-        pace = resolver.running_threshold_pace_min_per_km
-        return SportThresholds(
-            lthr_bpm=resolver.running_lthr_bpm,
-            threshold_pace_sec_per_km=pace * 60.0 if pace else None,
-        )
-    if sport is SportType.CYCLING:
-        ftp = resolver.cycling_ftp_watts
-        return SportThresholds(
-            ftp_watts=int(ftp) if ftp else None,
-            lthr_bpm=resolver.cycling_lthr_bpm,
-        )
-    return SportThresholds(css_sec_per_100m=resolver.swim_css_sec_per_100m)
 
 
 def _workout_summary(computed: AdHocWorkout) -> dict[str, Any]:
@@ -499,5 +478,4 @@ __all__ = [
     "plan_ad_hoc_workout",
     "resolve_adhoc_activity",
     "schedule_workout",
-    "sport_thresholds",
 ]

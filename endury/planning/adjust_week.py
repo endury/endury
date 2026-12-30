@@ -24,6 +24,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from endury.common import clock
+from endury.intervals.workout_dsl import stored_thresholds
 from endury.planner.activity import ensure_registry_loaded, get_activity
 from endury.planner.activity.materialize import (
     activity_brief,
@@ -290,6 +291,7 @@ def _rebuild(
         why_details=json.loads(row.workout_json).get("why_details") or [],
         optional=getattr(row, "optional", False),
         set_index=set_index,
+        built_on=stored_thresholds(activity.sport, resolver),
     )
 
 

@@ -124,6 +124,11 @@ class SerializedSessionPayload(TypedDict):
     # The set its card is built on (R-ACT-024): 0 is the card's own set, n the
     # n-th of ``SET_SCHEMES``; older stored payloads lack it.
     set_index: NotRequired[int]
+    # The thresholds of its sport the card is built on, by ``SportThresholds``
+    # field: the calendar push writes the card's targets as percentages of
+    # these. A session stored before 2026-12-31 lacks it and is written on the
+    # thresholds the plan was made on.
+    built_on: NotRequired[dict[str, float]]
 
 
 class PlannedMetricsPayload(TypedDict):

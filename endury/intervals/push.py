@@ -389,7 +389,11 @@ def _session_event(
 ) -> dict[str, Any]:
     """Build one WORKOUT event payload for a materialized session."""
     sport = SportType(session["sport"])
-    thresholds = thresholds_by_sport[sport]
+    # A card rebuilt after a threshold change holds the watts and paces of
+    # the new threshold: on the plan's own, a 93-99 % block built on an FTP
+    # of 275 W went to the watch as 102-109 % of the plan's 250 W.
+    built_on = session.get("built_on")
+    thresholds = SportThresholds(**built_on) if built_on else thresholds_by_sport[sport]
     workout = _structured_workout_from_payload(session["workout"])
     dsl_text = workout_to_dsl(workout, thresholds, sport)
     notes = "\n".join(

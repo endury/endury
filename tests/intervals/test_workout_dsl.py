@@ -4,8 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from endury.intervals.workout_dsl import SportThresholds, workout_to_dsl
+from endury.intervals.workout_dsl import (
+    SportThresholds,
+    sport_thresholds,
+    stored_thresholds,
+    workout_to_dsl,
+)
 from endury.planner.foundations.types import SportType
+from endury.training.load import LoadMetricContext
 from endury.training.workout import (
     DurationDef,
     StructuredWorkout,
@@ -722,3 +728,54 @@ def test_hr_ceiling_without_zone_number_emits_the_floored_percent_lthr():
     dsl = workout_to_dsl(workout, SportThresholds(lthr_bpm=168), SportType.RUNNING)
 
     assert dsl == "- 10m 65-85% LTHR"
+
+
+_RESOLVER = LoadMetricContext(
+    running_threshold_pace_min_per_km=4.5,
+    running_lthr_bpm=170,
+    cycling_ftp_watts=250.0,
+    cycling_lthr_bpm=160,
+    swim_css_sec_per_100m=95.0,
+)
+
+
+class TestSportThresholds:
+    """Direct unit coverage of the resolver -> DSL threshold mapping."""
+
+    def test_no_resolver_is_all_none(self):
+        assert sport_thresholds(SportType.RUNNING, None) == SportThresholds()
+
+    def test_running_maps_pace_and_lthr(self):
+        thresholds = sport_thresholds(SportType.RUNNING, _RESOLVER)
+        assert thresholds.threshold_pace_sec_per_km == 270.0
+        assert thresholds.lthr_bpm == 170
+
+    def test_running_without_a_pace_leaves_it_unset(self):
+        resolver = LoadMetricContext(running_lthr_bpm=170)
+        thresholds = sport_thresholds(SportType.RUNNING, resolver)
+        assert thresholds.threshold_pace_sec_per_km is None
+
+    def test_cycling_maps_ftp_and_lthr(self):
+        thresholds = sport_thresholds(SportType.CYCLING, _RESOLVER)
+        assert thresholds.ftp_watts == 250
+        assert thresholds.lthr_bpm == 160
+
+    def test_cycling_without_ftp_leaves_it_unset(self):
+        resolver = LoadMetricContext(cycling_lthr_bpm=160)
+        thresholds = sport_thresholds(SportType.CYCLING, resolver)
+        assert thresholds.ftp_watts is None
+
+    def test_swimming_maps_css(self):
+        thresholds = sport_thresholds(SportType.SWIMMING, _RESOLVER)
+        assert thresholds.css_sec_per_100m == 95.0
+
+    def test_a_session_stores_only_the_thresholds_it_knows(self):
+        assert stored_thresholds(SportType.CYCLING, _RESOLVER) == {
+            "ftp_watts": 250,
+            "lthr_bpm": 160,
+        }
+        heart_rate_only = LoadMetricContext(cycling_lthr_bpm=160)
+        assert stored_thresholds(SportType.CYCLING, heart_rate_only) == {
+            "lthr_bpm": 160
+        }
+        assert stored_thresholds(SportType.SWIMMING, None) == {}

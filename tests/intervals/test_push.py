@@ -351,6 +351,30 @@ def test_session_event_dsl_renders_repeat_block() -> None:
     assert dsl_text == "3x\n- 5m 90-100%"
 
 
+def test_a_session_is_written_against_the_thresholds_its_card_was_built_on() -> None:
+    # The card was rebuilt after the athlete's FTP rose from the plan's 250 W
+    # to 275 W, so it holds the watts of 275: against 250 its 93-99 % block
+    # went to the watch as 102-109 %.
+    session = _session(
+        sport="cycling",
+        activity_key="bike_threshold",
+        family="threshold",
+        steps=[
+            _step(
+                step_type="interval",
+                duration_seconds=780.0,
+                target={"target_type": "power", "low_watts": 256, "high_watts": 272},
+            )
+        ],
+    )
+    session["built_on"] = {"ftp_watts": 275}
+    events = plan_to_events(
+        plan_id=1, sessions=[session], goals=[], thresholds_by_sport=_THRESHOLDS
+    )
+
+    assert events[0]["description"].split("\n\n", 1)[1] == "- 13m 93-99%"
+
+
 def test_session_event_distance_step_converts_to_dsl_meters() -> None:
     sessions = [
         _session(
