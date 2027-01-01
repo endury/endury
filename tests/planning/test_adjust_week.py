@@ -6,6 +6,7 @@ import dataclasses
 import json
 from datetime import date, timedelta
 from types import SimpleNamespace
+from typing import ClassVar
 from unittest.mock import MagicMock
 
 import pytest
@@ -1049,6 +1050,143 @@ class TestRequestNote:
         assert "on request" not in trimmed["coaching_intent"]
 
 
+# A moved session belongs to its new week
+
+
+def _stored_plan(rows: list[SimpleNamespace]) -> RepositoryContainer:
+    """A plan in the database holding ``rows``."""
+    repos = RepositoryContainer.in_memory()
+    repos.plan.create(
+        name="Marathon Build",
+        goal_type="running_marathon",
+        goal_date=_RACE,
+        plan_start=_PLAN_START,
+        solve_result_json=json.dumps(_solve(rows)),
+        solver_version="test",
+        input_hash="test",
+    )
+    repos.plan.bulk_insert_sessions(
+        1, build_commit_session_rows([row.committed_payload for row in rows])
+    )
+    return repos
+
+
+class TestMoveBetweenWeeks:
+    """A session moved into another week takes that week's recovery label."""
+
+    def test_the_label_follows_the_week_in_both_directions(self):
+        load = [
+            _row("bike_threshold", 75.0, "2026-05-21", session_id=1),
+            _row("run_easy", 60.0, "2026-05-22", session_id=2),
+        ]
+        recovery = [
+            _row("bike_endurance", 60.0, "2026-05-26", session_id=3),
+            _row("run_easy", 40.0, "2026-05-28", session_id=4),
+        ]
+        for row in recovery:
+            row.committed_payload.update(week_index=11, is_recovery_week=True)
+        repos = _stored_plan(load + recovery)
+
+        def move(slot_id: str, day: str) -> None:
+            row = next(r for r in repos.plan.get_sessions(1) if r.slot_id == slot_id)
+            result = reschedule_session(
+                row.id, ScheduleRequest(date=day), get_repos=lambda: repos, client=None
+            )
+            assert result["status"] == "ok"
+
+        move(load[0].slot_id, "2026-05-27")
+        move(recovery[0].slot_id, "2026-05-23")
+
+        solve = json.loads(repos.plan.get_active().solve_result_json)
+        label = {
+            s["slot_id"]: (s["week_index"], s["is_recovery_week"])
+            for s in solve["sessions"]
+        }
+        assert label[load[0].slot_id] == (11, True)
+        assert label[recovery[0].slot_id] == (10, False)
+        weeks = {
+            w["week_index"]: w["is_recovery_week"] for w in solve["weekly_summary"]
+        }
+        assert weeks == {10: False, 11: True}
+
+    def test_a_move_inside_its_week_keeps_the_label(self):
+        rows = [_row("run_easy", 40.0, "2026-05-26", session_id=1)]
+        rows[0].committed_payload.update(week_index=11, is_recovery_week=True)
+        repos = _stored_plan(rows)
+        row = repos.plan.get_sessions(1)[0]
+        reschedule_session(
+            row.id,
+            ScheduleRequest(date="2026-05-28"),
+            get_repos=lambda: repos,
+            client=None,
+        )
+        solve = json.loads(repos.plan.get_active().solve_result_json)
+        assert solve["sessions"][0]["is_recovery_week"] is True
+
+
+class TestMoveKeepsAnEdit:
+    """A move changes a workout's day, not what the athlete made of it."""
+
+    _PUSHED: ClassVar[dict[str, str]] = {
+        "external_id": "coachie:1:w10_run_easy_1",
+        "category": "WORKOUT",
+        "type": "Run",
+        "name": "Easy Run",
+        "description": "Easy aerobic running.\n\n- 60m 65-75% LTHR",
+        "start_date_local": "2026-05-21T00:00:00",
+    }
+
+    def _moved(self, remote: list[SimpleNamespace] | Exception) -> tuple[dict, dict]:
+        """Move the run a day on; return ``(event sent, event stored)``."""
+        repos = _stored_plan([_row("run_easy", 60.0, "2026-05-21", session_id=1)])
+        row = repos.plan.get_sessions(1)[0]
+        repos.plan.update_pushed_events(1, {row.slot_id: json.dumps(self._PUSHED)})
+        client = MagicMock()
+        if isinstance(remote, Exception):
+            client.list_events.side_effect = remote
+        else:
+            client.list_events.return_value = remote
+        result = reschedule_session(
+            row.id,
+            ScheduleRequest(date="2026-05-22"),
+            get_repos=lambda: repos,
+            client=client,
+        )
+        assert result == {"status": "ok", "session_id": row.id, "date": "2026-05-22"}
+        sent = client.bulk_upsert_events.call_args.args[0]
+        assert len(sent) == 1
+        stored = json.loads(repos.plan.get_sessions(1)[0].pushed_event_json)
+        return sent[0], stored
+
+    def test_an_edited_workout_moves_as_the_athlete_left_it(self):
+        mine = {"name": "My version", "description": "My own easier run\n\n- 30m 60%"}
+        sent, stored = self._moved([SimpleNamespace(**{**self._PUSHED, **mine})])
+        assert sent == {
+            **self._PUSHED,
+            **mine,
+            "start_date_local": "2026-05-22T00:00:00",
+        }
+        # The plan's own version stays on record, so the session still reads
+        # as edited and "Sync now" still asks before it replaces the edit.
+        assert stored == {**self._PUSHED, "start_date_local": "2026-05-22T00:00:00"}
+
+    def test_an_untouched_workout_moves_as_the_plan_wrote_it(self):
+        sent, stored = self._moved([SimpleNamespace(**self._PUSHED)])
+        assert (
+            sent
+            == stored
+            == {
+                **self._PUSHED,
+                "start_date_local": "2026-05-22T00:00:00",
+            }
+        )
+
+    def test_a_calendar_that_cannot_be_read_does_not_stop_the_move(self):
+        sent, _ = self._moved(RuntimeError("offline"))
+        assert sent["name"] == "Easy Run"
+        assert sent["start_date_local"] == "2026-05-22T00:00:00"
+
+
 # The resolver gate
 
 
@@ -1108,6 +1246,69 @@ class TestConfirmGate:
         repos.plan.update_solve_result_json.assert_not_called()
         repos.plan.update_pushed_events.assert_not_called()
         client.bulk_upsert_events.assert_not_called()
+
+    def test_the_preview_names_the_workouts_the_athlete_edited(self):
+        def pushed(row: SimpleNamespace, name: str) -> dict:
+            return {
+                "external_id": f"coachie:{_PLAN_ID}:{row.slot_id}",
+                "name": name,
+                "description": "- 60m 65-75% LTHR",
+                "start_date_local": f"{row.date}T00:00:00",
+            }
+
+        rows = [
+            _row("run_easy", 60.0, "2026-05-21", session_id=1),
+            _row("bike_endurance", 90.0, "2026-05-22", session_id=2),
+            _row("bike_long", 180.0, "2026-05-23", session_id=3),
+        ]
+        events = [
+            pushed(rows[0], "Easy Run"),
+            pushed(rows[1], "Endurance Ride"),
+            pushed(rows[2], "Long Ride"),
+        ]
+        for row, event in zip(rows, events, strict=True):
+            row.pushed_event_json = json.dumps(event)
+        _, repos, client = _harness(rows)
+        client.list_events.return_value = [
+            SimpleNamespace(**{**events[0], "description": "- 30m 60%"}),
+            SimpleNamespace(**events[1]),
+            SimpleNamespace(**{**events[2], "name": "My long ride"}),
+        ]
+        result = adjust_current_week(
+            repos=repos, reduce_percent=20, confirm=False, client=client, today=_TODAY
+        )
+        assert result["status"] == "preview"
+        assert result["caveats"][-1] == (
+            "Easy Run on Thursday 21 May and Long Ride on Saturday 23 May carry "
+            "your own changes on intervals.icu. Applying this replaces them with "
+            "the plan's version."
+        )
+        client.bulk_upsert_events.assert_not_called()
+
+    def test_the_preview_says_nothing_of_edits_when_there_are_none(self):
+        rows = [_row("run_easy", 60.0, "2026-05-21")]
+        event = {
+            "external_id": f"coachie:{_PLAN_ID}:{rows[0].slot_id}",
+            "name": "Easy Run",
+            "description": "- 60m 65-75% LTHR",
+            "start_date_local": "2026-05-21T00:00:00",
+        }
+        rows[0].pushed_event_json = json.dumps(event)
+        for remote in ([SimpleNamespace(**event)], RuntimeError("offline")):
+            _, repos, client = _harness(rows)
+            if isinstance(remote, Exception):
+                client.list_events.side_effect = remote
+            else:
+                client.list_events.return_value = remote
+            result = adjust_current_week(
+                repos=repos,
+                reduce_percent=20,
+                confirm=False,
+                client=client,
+                today=_TODAY,
+            )
+            assert result["status"] == "preview"
+            assert len(result["caveats"]) == 1
 
     def test_the_preview_reports_exactly_what_the_apply_writes(self):
         rows = [

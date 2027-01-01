@@ -60,6 +60,7 @@ each is for.
 | `replan(confirm?)` | Replan from next Monday; answers `confirm_required` with the readback diff when remote events were edited by hand. |
 | `planner_delete()` | Archive the active plan and delete its remote events from today on. |
 | `planner_active()`, `planner_macro()` | The active plan with compliance stats; the lean macro weeks. |
+| `planner_targets_status()`, `planner_update_targets(confirm)` | The coming sessions built on thresholds that have since moved; their rebuild on the current ones, a preview without `confirm`. |
 | `planner_sync_status()` | Per-session push state, coach bookings included, plus leftover replaced workouts. |
 | `reschedule_session(session_id, date)` | Move a planned session to a new date. |
 | `delete_ad_hoc_workout(external_id)` | Remove one coach-scheduled workout. |

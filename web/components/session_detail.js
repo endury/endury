@@ -271,13 +271,13 @@ export function renderSessionDetail(session, {
           data-external-id="${esc(session.externalId || '')}">${icons.trash(16)}</button>`
     : '';
 
-  // A finished test only pays off once the athlete saves the new number:
-  // the app stores no thresholds, it writes them to intervals.icu and reads
-  // them back live.
+  // A finished test only pays off once the athlete saves the new number and
+  // rebuilds the coming cards on it: a card keeps the watts and paces of the
+  // threshold it was built on.
   const testNote = isDone && session.kind === 'test'
-    ? `<div class="cb-detail-note">Test done — set your new threshold in Planning Inputs
-        (${esc(TEST_SPORT_LABEL[session.sport] || 'your sport')} → Edit)
-        so the plan's targets pick it up.</div>`
+    ? `<div class="cb-detail-note">Test done — save your new threshold in Planning Inputs
+        (${esc(TEST_SPORT_LABEL[session.sport] || 'your sport')} → Edit).
+        The calendar then offers Update targets, which puts your coming sessions on it.</div>`
     : '';
 
   // A completed session with no matched activity yet gets no debrief.

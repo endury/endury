@@ -97,8 +97,9 @@ _THRESHOLD_UPDATE_BY_SPORT: dict[str, tuple[str, str]] = {
 }
 
 _THRESHOLD_UPDATE_WHY = (
-    "saving there updates the athlete's intervals.icu sport settings, "
-    "which every later session's pace/HR targets are read from live"
+    "saving there updates the athlete's intervals.icu sport settings; the "
+    "calendar then offers Update targets, which rebuilds the coming "
+    "sessions' cards on the new value"
 )
 
 

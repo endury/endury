@@ -5,7 +5,11 @@ from __future__ import annotations
 from datetime import timedelta
 
 from endury.browser import rpc
-from endury.intervals.models import IntervalsActivity
+from endury.intervals.models import (
+    AthleteProfile,
+    IntervalsActivity,
+    SportSettingsRow,
+)
 from endury.planner.foundations.types import GoalType, SportType
 from endury.planning.athlete_state import resolve_athlete_state
 from endury.planning.no_plan import NO_ACTIVE_PLAN_MESSAGE
@@ -353,3 +357,38 @@ async def test_a_method_without_stages_ignores_the_progress_callback(fake):
 
     assert envelope["ok"] is True
     assert frames == []
+
+
+async def test_a_saved_threshold_is_offered_to_the_coming_sessions(fake):
+    fake.athlete = AthleteProfile(
+        id="i1",
+        sportSettings=[
+            SportSettingsRow(id=1, types=["Run"], lthr=165, threshold_pace=3.4)
+        ],
+    )
+    await boot(fake)
+    plan_id = await commit_ten_k()
+    assert await ok("planner_targets_status") == {"stale": 0, "moves": []}
+    before = dict(_pushed(fake, plan_id))
+
+    await ok("put_thresholds", sport="running", threshold_pace_sec_per_km=280)
+    status = await ok("planner_targets_status")
+    preview = await ok("planner_update_targets")
+    unchanged = dict(_pushed(fake, plan_id))
+    applied = await ok("planner_update_targets", confirm=True)
+
+    assert status["stale"] > 0
+    assert [move.split(" pace ")[0] for move in status["moves"]] == ["Run threshold"]
+    assert preview["status"] == "preview"
+    assert preview["updated"] == status["stale"]
+    assert unchanged == before
+    assert applied["status"] == "ok"
+    assert applied["push"]["status"] == "ok"
+    assert await ok("planner_targets_status") == {"stale": 0, "moves": []}
+    rows = [
+        row
+        for row in app().repos.plan.get_sessions(plan_id)
+        if row.date >= SIM_TODAY.isoformat() and row.sport == "running"
+    ]
+    assert len(rows) == status["stale"]
+    assert "planner_update_targets" in rpc.MUTATING

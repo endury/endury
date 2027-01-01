@@ -658,6 +658,11 @@ def _mirror_move_into_solve(
         return
 
     entry["date"] = new_date.isoformat()
+    week = [s for s in solve["sessions"] if s.get("week_index") == new_week_index]
+    if week and entry["week_index"] != new_week_index:
+        # The session joins another week and takes its recovery label: the
+        # caveat of a later swap or extra reads it there.
+        entry["is_recovery_week"] = any(s.get("is_recovery_week") for s in week)
     entry["week_index"] = new_week_index
     if new_phase_type is not None:
         entry["phase_type"] = new_phase_type
@@ -670,6 +675,38 @@ def _mirror_move_into_solve(
     except Exception:
         logger.debug("Weekly summary not rebuilt for plan %s", active.id)
     repos.plan.update_solve_result_json(active.id, json.dumps(solve))
+
+
+def _athlete_edit(client: Any, pushed: Mapping[str, Any]) -> dict[str, Any]:
+    """Return what the athlete rewrote of a workout on intervals.icu.
+
+    A move sends the workout whole on its new day. Sent as the plan wrote
+    it, it would replace the name and steps the athlete gave it there.
+
+    Args:
+        client: intervals.icu client.
+        pushed: The event as the plan last wrote it.
+
+    Returns:
+        The athlete's own ``name`` and ``description`` where they differ
+        from the plan's; empty when the workout is as the plan wrote it, is
+        gone, or the calendar cannot be read.
+    """
+    try:
+        day = date.fromisoformat(str(pushed["start_date_local"])[:10])
+        remote = next(
+            event
+            for event in client.list_events(day, day)
+            if event.external_id == pushed["external_id"]
+        )
+    except Exception:  # an unreadable calendar must not stop the move
+        return {}
+    own = {field: getattr(remote, field, None) for field in ("name", "description")}
+    return {
+        field: value
+        for field, value in own.items()
+        if value and value != pushed.get(field)
+    }
 
 
 def _push_moved_session(
@@ -685,7 +722,9 @@ def _push_moved_session(
     Single-session writes execute immediately (the ownership contract), so
     the moved workout must land on the athlete's device now rather than at
     the next replan. The stored event is re-dated rather than re-rendered:
-    the workout itself did not change, only its day.
+    the workout itself did not change, only its day. A workout the athlete
+    rewrote on intervals.icu keeps their name and steps (``_athlete_edit``),
+    while the plan's own version stays on record, so it still reads as edited.
 
     Args:
         repos: Repository container.
@@ -705,8 +744,9 @@ def _push_moved_session(
         return None
     try:
         event = json.loads(raw)
+        own = _athlete_edit(client, event)
         event["start_date_local"] = event_start(new_date)
-        client.bulk_upsert_events([event])
+        client.bulk_upsert_events([{**event, **own}])
         repos.plan.update_pushed_events(plan_id, {str(row.slot_id): json.dumps(event)})
     except Exception as exc:
         logger.warning("Moving session %s on intervals.icu failed: %s", row.id, exc)

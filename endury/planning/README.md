@@ -29,6 +29,12 @@ SQL.
   the tests, the week count and the interval sets go on where they stood.
   When the athlete edited pushed events by hand, it first answers with
   the readback diff and asks to confirm.
+- **Update targets** puts the coming sessions on the athlete's current
+  thresholds. A card keeps the watts, paces and metres of the thresholds
+  it was built on, so after a saved threshold the plan header offers the
+  rebuild: each session keeps its booked minutes, its set and its trim.
+  A ride or run changes only its targets; a swim keeps its time, so its
+  metres follow the new pace.
 - **Compliance** is read live from intervals.icu on every calendar load.
   A session intervals.icu left unpaired is paired when exactly one
   activity of its sport fits its day, and never again once paired or
@@ -55,6 +61,11 @@ Each verb reaches one part of the calendar and no other.
 | `set_session_status` | `session_status.py` | One session's status; skipping deletes its event, un-skipping re-pushes it, linking an activity moves the session to its day. |
 | `skip_session` | `session_status.py` | The coach's skip: a preview first, the status write on Apply. |
 | `move_planned_session` | `commit_plan.reschedule_session` | One session to a day in another week. |
+
+A workout the athlete rewrote on intervals.icu survives a move: the move
+changes its day and keeps the name and description it was given. A trim
+writes a new workout, so its preview first names the ones it would
+replace.
 
 The first week back from a pause is cut, and after a long break the
 second too, by less. A recovery week stays as planned, because it is
@@ -97,6 +108,7 @@ points at `create_plan`.
 | `replan_plan.py` | `run_replan` from next Monday or a resume date, with the readback diff. |
 | `adjust_week.py` | `adjust_current_week`. |
 | `swap_session.py` | `swap_planned_session`. |
+| `update_targets.py` | Which coming sessions are built on thresholds that have moved, and their rebuild. |
 | `pause_training.py` | `pause_training`, and the lighter week or two after it; `trim_first_week` and `trim_second_week` for a resume date set as a directive. |
 | `schedule_workout.py`, `plan_extra_session.py` | `schedule_workout`; the coach-extra row and its guards. |
 | `unschedule_workout.py` | Removes the coach's own bookings; `pause_without_plan`. |

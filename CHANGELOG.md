@@ -26,6 +26,12 @@ behind each line is in the git history.
   race pace. They used to finish faster than you will race.
 - A new race plan tells you when you already train clearly more than its
   first three months ask for.
+- Update targets: after you save a new FTP, threshold pace, threshold heart
+  rate or swim pace, the calendar offers to put your coming sessions on it.
+  A ride or run keeps its length and repeats and shows new watts, paces and
+  heart rates. A swim keeps its time in the water, so its metres follow your
+  new pace. Until you choose it, a session keeps the numbers of the
+  threshold it was built on.
 
 ### Changed
 
@@ -62,6 +68,12 @@ behind each line is in the git history.
   still do that until it is replanned.
 - A session you swapped in or added keeps the sentence that says so when
   its week is made easier or restored.
+- A workout you changed on intervals.icu keeps your changes when you move
+  its session to another day. The move used to put the plan's version back.
+- Making a week easier, or restoring it, first names the workouts you
+  changed on intervals.icu, before it replaces them with the plan's version.
+- A session moved into or out of a recovery week is counted there: swapping
+  or adding a session in that week gets its recovery-week note right.
 - A session changed after your thresholds moved goes to your watch at the
   intensity its card shows. When you made a week easier or restored it,
   swapped a session or added one after your FTP, threshold pace or threshold

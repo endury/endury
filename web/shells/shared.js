@@ -4,12 +4,14 @@
    stays in each shell. */
 
 import { addDays, fmtDayLabel, fmtDayLabelYear, mondayOf, parseDay } from '../data/format.js';
-import { api, plannerSyncStatus } from '../data/api.js';
+import {
+  api, plannerSyncStatus, plannerTargetsStatus, plannerUpdateTargets,
+} from '../data/api.js';
 import { normSport, toInputsPanel } from '../data/adapters.js';
 import { showToast } from '../components/toast.js';
 import { openConfirm } from '../components/modal.js';
 import { esc } from '../components/util.js';
-import { pushToastText } from '../components/push_status.js';
+import { pushToastText, renderTargetsBody } from '../components/push_status.js';
 import { bindTraceScrub, renderActivityTrace } from '../components/activity_trace.js';
 import {
   raceLabel, renderActivityDebrief, renderActivityTakes, renderVerdict, takeSummary, verdictSummary,
@@ -873,12 +875,35 @@ function evictPlanCaches(ui, store) {
 /** GET /api/planner/sync-status, refreshed after anything that writes to the
     calendar — sync state is read, never assumed. */
 export async function refreshSyncStatus(ui, store) {
-  try {
-    ui.sync = await plannerSyncStatus();
-  } catch {
-    ui.sync = null; // an unreachable check must not blank the plan view
-  }
+  // An unreachable check must not blank the plan view.
+  [ui.sync, ui.targets] = await Promise.all([
+    plannerSyncStatus().catch(() => null),
+    plannerTargetsStatus().catch(() => null),
+  ]);
   store.state.syncSessions = (ui.sync && ui.sync.sessions) || {};
+}
+
+/** "Update targets": rebuild the coming sessions on the athlete's current
+    thresholds, after showing what moved and how many sessions change. */
+export async function updateTargets(store, ui, renderAll, { notePush, confirmVariant = 'center' }) {
+  try {
+    const preview = await plannerUpdateTargets(false);
+    if (preview.status === 'preview') {
+      const ok = await openConfirm({
+        title: 'Update your targets?',
+        body: renderTargetsBody(preview),
+        confirmLabel: 'Update targets',
+        variant: confirmVariant,
+      });
+      if (!ok) return;
+      const res = await plannerUpdateTargets(true);
+      notePush(res.push);
+      showToast(pushToastText('Targets updated', res.push));
+    }
+  } catch (err) {
+    showToast(`Could not update the targets: ${err.message}`);
+  }
+  await refreshPlanViews(store, ui, renderAll);
 }
 
 /** Reloads everything the calendar shows after a plan write that did not
@@ -1281,7 +1306,8 @@ export async function requestActivityTake(store, coach, btn, renderAll) {
 /** Render the Planning Inputs panel into `el` and wire its threshold edits.
     Handlers are properties, so rendering into the same element again never
     stacks them. */
-export function showInputsPanel(el, payload) {
+export function showInputsPanel(el, payload, onSaved = el.onSaved) {
+  el.onSaved = onSaved;
   el.innerHTML = renderInputsPanel(toInputsPanel(payload));
   el.onclick = (event) => {
     const btn = event.target.closest('[data-thresholds-edit], [data-thresholds-cancel]');
@@ -1317,6 +1343,7 @@ async function saveThresholds(el, form) {
     const result = await api.putThresholds(body);
     showInputsPanel(el, result.inputs);
     showToast(`Saved on intervals.icu: ${result.types.join(', ')}`);
+    el.onSaved?.();
   } catch (err) {
     error.textContent = `Could not save: ${err.message}`;
     error.hidden = false;

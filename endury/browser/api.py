@@ -69,6 +69,7 @@ from endury.planning.replan_plan import (
     run_replan,
 )
 from endury.planning.sync_status import build_sync_status
+from endury.planning.update_targets import targets_status, update_targets
 from endury.planning.wire.activity_requests import PairActivityRequest
 from endury.planning.wire.inputs import inputs_snapshot
 from endury.planning.wire.races import build_races_payload
@@ -237,6 +238,21 @@ def planner_push(app: BrowserApp) -> dict[str, Any]:
 def planner_sync_status(app: BrowserApp) -> dict[str, Any]:
     """Report how the active plan's upcoming sessions stand on intervals.icu."""
     return build_sync_status(app.repos, app.client)
+
+
+def planner_targets_status(app: BrowserApp) -> dict[str, Any]:
+    """Report whether the plan's coming cards lag the athlete's thresholds."""
+    return targets_status(app.repos)
+
+
+def planner_update_targets(app: BrowserApp, **body: Any) -> dict[str, Any]:
+    """Preview, or with ``confirm`` apply, coming sessions on new thresholds."""
+    return update_targets(
+        repos=app.repos,
+        client=app.client,
+        confirm=ReplanRequest.model_validate(body).confirm,
+        maybe_get_coach=app.maybe_get_coach,
+    )
 
 
 def replan(

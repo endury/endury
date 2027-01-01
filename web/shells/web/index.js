@@ -26,7 +26,7 @@ import { closeSheetPage, openSheetPage } from '../../components/sheet_pages.js';
 import { renderPlanEditor } from '../../components/plan_editor.js';
 import {
   needsPushNotice, pushToastText, renderPushNotice, renderReplanDiff, renderSyncChip,
-  renderSyncOverwriteBody, renderSyncStatus,
+  renderSyncOverwriteBody, renderSyncStatus, renderTargetsChip,
 } from '../../components/push_status.js';
 import { openMemoryPanel } from '../../components/memory_panel.js';
 import { openSettingsPanel, settingsIcon } from '../../components/settings_panel.js';
@@ -47,7 +47,7 @@ import {
   archivePlan as sharedArchivePlan, handleTrailProfileInput,
   deleteAdHocSession as sharedDeleteAdHocSession,
   pairActivity as sharedPairActivity, unlinkActivity as sharedUnlinkActivity,
-  showInputsPanel,
+  showInputsPanel, updateTargets as sharedUpdateTargets,
   fillActivityDebrief, fillActivityTrace, applyRaceChip,
   takesFor, hasTake, requestActivityTake, saveActivityVerdict, compareRoutePrompt,
   briefsFor, findRace, fillBrief, requestBrief, holdLanding, afterSheets,
@@ -74,6 +74,7 @@ export function mount(root) {
     hintModal: null,         // {close} of the metrics explainer, layered over ui.modal
     push: null,              // last failed/skipped intervals.icu write
     sync: null,              // GET /api/planner/sync-status, refreshed on plan reads
+    targets: null,           // coming cards on thresholds that have moved, read with it
     pushRetry: true,         // whether that write can be re-pushed
   };
 
@@ -216,10 +217,10 @@ export function mount(root) {
     // ui.sync refresh already calls, so the always-present header slot
     // updates here too.
     els.sync.innerHTML = renderSyncStatus(ui.sync);
-    const chip = renderSyncChip(ui.sync);
-    const chipRow = chip
-      ? `<div class="cbw-sync-row">${chip}</div>`
-      : '';
+    const chipRow = [renderSyncChip(ui.sync), renderTargetsChip(ui.targets)]
+      .filter(Boolean)
+      .map((chip) => `<div class="cbw-sync-row">${chip}</div>`)
+      .join('');
     els.strips.innerHTML =
       html + chipRow + renderPushNotice(ui.push, { retry: ui.pushRetry });
   }
@@ -735,7 +736,10 @@ export function mount(root) {
     ui.modal = openModal(html, { variant: 'center', label: 'Planning Inputs', width: 480 });
     try {
       const payload = await api.getInputs();
-      showInputsPanel(ui.modal.el.querySelector('#cbw-inputs-body'), payload);
+      // A saved threshold can leave the coming cards behind it: re-read
+      // that, so the plan header offers the update.
+      showInputsPanel(ui.modal.el.querySelector('#cbw-inputs-body'), payload,
+        () => refreshSync().then(renderStrips));
     } catch (err) {
       showInputsPanel(ui.modal.el.querySelector('#cbw-inputs-body'), {
         available: false, reason: err.message,
@@ -1181,6 +1185,7 @@ export function mount(root) {
       case 'discard-plan': discardPlan(); break;
       case 'replan': startReplan(); break;
       case 'push-again': case 'sync-plan': pushAgain(); break;
+      case 'update-targets': sharedUpdateTargets(store, ui, renderAll, { notePush }); break;
       case 'dismiss-push': ui.push = null; renderStrips(); break;
       case 'digest': coach.digest(Boolean(store.state.plannerActive?.active_plan) && !planEndedModel(store)); break;
       case 'open-memory': ui.modal = openMemoryPanel({ variant: 'center' }); break;

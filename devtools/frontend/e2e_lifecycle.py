@@ -145,6 +145,9 @@ API_JS = """async ([url, name, args]) => {
 }"""
 
 
+# The coming sessions built on thresholds that have since moved.
+TARGETS_JS = "async (url) => (await import(url)).plannerTargetsStatus()"
+
 # True once the calendar shows cards on the given dates, all of them skipped.
 SKIPPED_IN_WINDOW_JS = """(dates) => {
   const cards = dates.flatMap((d) =>
@@ -206,10 +209,10 @@ def triathlete() -> AthleteProfile:
         id="i1",
         sportSettings=[
             SportSettingsRow(
-                types=["Run"], lthr=165, max_hr=190, threshold_pace=1000 / 270
+                id=1, types=["Run"], lthr=165, max_hr=190, threshold_pace=1000 / 270
             ),
-            SportSettingsRow(types=["Ride", "VirtualRide"], ftp=250, lthr=160),
-            SportSettingsRow(types=["Swim"], threshold_pace=100 / 105),
+            SportSettingsRow(id=2, types=["Ride", "VirtualRide"], ftp=250, lthr=160),
+            SportSettingsRow(id=3, types=["Swim"], threshold_pace=100 / 105),
         ],
     )
 
@@ -847,6 +850,42 @@ class Harness:
         )
         page.keyboard.press("Escape")
 
+    def run_update_targets(self, page: Page) -> None:
+        """A saved threshold: the plan header offers the rebuild and does it."""
+        self.step = "08-targets"
+        quiet = page.locator('[data-action="update-targets"]').count() == 0
+        page.click('[data-action="open-inputs"]')
+        form = page.locator('.cb-inputs__edit[data-sport="running"]')
+        form.locator("xpath=..").locator("[data-thresholds-edit]").click()
+        form.locator("input[data-pace]").fill("4:20")
+        form.locator('[type="submit"]').click()
+        self.wait_toast(page, "Saved on intervals.icu")
+        page.keyboard.press("Escape")
+        page.wait_for_selector('[data-action="update-targets"]', timeout=30000)
+        badge = page.locator(".cbw-sync-row").last.inner_text()
+        stale = page.evaluate(TARGETS_JS, self.api_url)
+        page.click('[data-action="update-targets"]')
+        page.wait_for_selector(".cb-confirm__title", timeout=30000)
+        body = page.locator(".cb-confirm").inner_text()
+        page.wait_for_timeout(400)  # the dialog fades in
+        page.screenshot(path=str(self.shots / "08_update_targets.png"))
+        page.click('[data-confirm="yes"]')
+        toast = self.wait_toast(page, "Targets updated")
+        page.wait_for_selector(
+            '[data-action="update-targets"]', state="detached", timeout=30000
+        )
+        after = page.evaluate(TARGETS_JS, self.api_url)
+        self.record(
+            "08g saved threshold -> Update targets",
+            quiet
+            and stale["stale"] > 0
+            and f"{stale['stale']} sessions" in badge.lower()
+            and "4:30 → 4:20" in body
+            and after["stale"] == 0,
+            f"badge {badge.splitlines()[0]!r}; dialog names "
+            f"{stale['moves']}; toast {toast!r}; {after['stale']} left",
+        )
+
     def run_new_context(self, browser: Browser, expected: dict) -> None:
         """A fresh context hydrates the identical plan from intervals.icu.
 
@@ -931,6 +970,31 @@ class Harness:
         page.screenshot(path=str(self.shots / "11_mobile_scrolled.png"))
         self.record(
             "11b mobile infinite scroll", after > n, f"{n} -> {after} day sections"
+        )
+
+        # A threshold changed on intervals.icu itself: the phone offers the
+        # rebuild at its next open.
+        for row in self.icu.athlete.sport_settings or []:
+            if row.types == ["Run"]:
+                row.lthr = 168
+        page.reload()
+        self.wait_booted(page, ".cbm-daysec:not(.is-skeleton)")
+        page.wait_for_selector('[data-action="update-targets"]', timeout=30000)
+        page.click('[data-action="update-targets"]')
+        page.wait_for_selector(".cb-confirm__title", timeout=30000)
+        body = page.locator(".cb-confirm").inner_text()
+        page.wait_for_timeout(400)  # the dialog fades in
+        page.screenshot(path=str(self.shots / "11_mobile_update_targets.png"))
+        page.click('[data-confirm="yes"]')
+        toast = self.wait_toast(page, "Targets updated")
+        page.wait_for_selector(
+            '[data-action="update-targets"]', state="detached", timeout=30000
+        )
+        left = page.evaluate(TARGETS_JS, self.api_url)["stale"]
+        self.record(
+            "11c mobile Update targets",
+            "165 → 168 bpm" in body and left == 0,
+            f"dialog {body.splitlines()[1]!r}; toast {toast!r}; {left} left",
         )
         ctx.close()
 
@@ -1540,6 +1604,7 @@ def main() -> int:
             harness.run_chat_chart(page)
             harness.run_chat_ideas(page)
             harness.run_sheet_brief(page)
+            harness.run_update_targets(page)
             expected = harness.plan_state(page)
             harness.run_new_context(browser, expected)
             harness.run_second_tab(ctx)

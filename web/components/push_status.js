@@ -144,6 +144,32 @@ export function renderSyncStatus(status, { compact = false } = {}) {
   return `<span class="cb-sync-status cb-sync-status--warn" title="${esc(title)}"><span class="cb-sync-status__dot"></span><span class="cb-sync-status__text">${esc(text)}</span></span>`;
 }
 
+/** Plan-header action: the athlete saved a new threshold and the coming
+    cards still show the numbers of the old one. Silent while they agree. */
+export function renderTargetsChip(targets) {
+  if (!targets || !targets.stale) return '';
+  const moves = (targets.moves || []).join(' · ');
+  return `<span class="cb-badge cb-badge--agenda cb-badge--warn" title="${esc(moves)}">${esc(sessionCount(targets.stale))} on old thresholds</span>`
+    + `<button type="button" class="cb-btn-secondary" style="font-size:var(--cb-fs-meta);padding:var(--cb-sp-1) var(--cb-sp-2-5);margin-left:var(--cb-sp-2)" data-action="update-targets">Update targets</button>`;
+}
+
+/** Confirm-dialog body for "Update targets": what moved, what is rebuilt,
+    and any workout of the athlete's own that the rebuild replaces. */
+export function renderTargetsBody(preview) {
+  const lines = [
+    ...(preview.moves || []),
+    `${sessionCount(preview.updated)} from today on ${preview.updated === 1 ? 'is' : 'are'} rebuilt on `
+      + 'your current thresholds. A ride or run keeps its length and repeats and gets new watts, '
+      + 'paces and heart rates. A swim keeps its time in the water, so its metres follow your new pace.',
+  ];
+  if (preview.edited) lines.push(preview.edited);
+  return lines
+    .map((line) => `<div style="margin-top:var(--cb-sp-2)">${esc(line)}</div>`)
+    .join('');
+}
+
+const sessionCount = (n) => `${n} session${n === 1 ? '' : 's'}`;
+
 /** Persistent plan-header action row: only what needs doing about
     intervals.icu sync. Unlike `renderSyncStatus`, which always shows the
     current state, this is silent on the happy path — it renders the "out of

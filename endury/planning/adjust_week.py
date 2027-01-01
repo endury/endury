@@ -24,6 +24,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from endury.common import clock
+from endury.intervals.push import readback_diff
 from endury.planner.activity import ensure_registry_loaded, get_activity
 from endury.planner.activity.materialize import activity_display_name
 from endury.planner.activity.sets import SET_SCHEMES
@@ -46,10 +47,11 @@ from endury.planning.load_planner_metrics import PlannerRepos, get_planner_load_
 from endury.planning.no_plan import NO_ACTIVE_PLAN_MESSAGE
 from endury.planning.replan_window import next_monday
 from endury.planning.session_card import build_session_payload
+from endury.planning.sync_status import READBACK_PAD_DAYS
 from endury.planning.wire.sessions import build_commit_session_rows
 from endury.planning.wire.types import SerializedSessionPayload
 from endury.planning.wire.weekly import build_weekly_summary
-from endury.training.load import ResolverProtocol
+from endury.training.load import LoadMetricContext, ResolverProtocol
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +70,9 @@ _PUSH_CAVEAT = (
     "Your intervals.icu calendar still shows the previous workouts until the "
     "push is retried."
 )
+#: The sentence a shortened session's intent ends on.
+TRIM_NOTE = "Trimmed to {percent}% of plan this week {reason}."
+
 _RESOLVER_REFUSAL = (
     "intervals.icu thresholds are unavailable right now and this plan's "
     "workouts were built from them — rebuilding the week without them would "
@@ -246,7 +251,7 @@ def _rebuild(
     """
     base = float(row.duration_target_minutes or row.duration_minutes)
     trim_note = (
-        f"Trimmed to {round(factor * 100)}% of plan this week {reason_phrase}."
+        TRIM_NOTE.format(percent=round(factor * 100), reason=reason_phrase)
         if factor != 1.0
         else None
     )
@@ -346,23 +351,16 @@ def _own_set(
     return 0
 
 
-def _classify(
-    rows: list[Any],
-    *,
-    entries: dict[str, dict[str, Any]],
-    race_dates: set[str],
-    resolver: ResolverProtocol | None,
-    goal: GoalType,
-    factor: float,
-    reason_phrase: str,
-) -> tuple[list[SessionChange], list[SessionNote], list[SessionNote]]:
-    """Sort the window's rows, rebuilding every one this verb may rewrite.
+def _rewritable(
+    rows: list[Any], entries: dict[str, dict[str, Any]], race_dates: set[str]
+) -> tuple[list[tuple[Any, dict[str, Any], ActivityDefinition]], list[SessionNote]]:
+    """Split a window's rows into those a rebuild may rewrite and the rest.
 
     Returns:
-        ``(changes, unchanged, untouched)``.
+        ``(open, untouched)``: each open session as ``(row, solve entry,
+        registry card)``, and a note for every session left alone.
     """
-    changes: list[SessionChange] = []
-    unchanged: list[SessionNote] = []
+    open_rows: list[tuple[Any, dict[str, Any], ActivityDefinition]] = []
     untouched: list[SessionNote] = []
     for row in rows:
         title = _title(row)
@@ -397,37 +395,122 @@ def _classify(
                 )
             )
             continue
-        base = row.duration_target_minutes or row.duration_minutes
-        if not base:
+        if not (row.duration_target_minutes or row.duration_minutes):
             untouched.append(_note(row, title, "no duration on record"))
             continue
+        open_rows.append((row, entry, activity))
+    return open_rows, untouched
 
+
+def _change(
+    row: Any, activity: ActivityDefinition, payload: SerializedSessionPayload
+) -> SessionChange:
+    """Record one session's rebuild beside what it replaces."""
+    return SessionChange(
+        session_id=int(row.id),
+        slot_id=str(row.slot_id),
+        date=str(row.date),
+        weekday=date.fromisoformat(str(row.date)).strftime("%a"),
+        sport=str(row.sport),
+        title=_title(row),
+        is_hard=bool(activity.hardness.is_hard_overall),
+        from_minutes=float(row.duration_minutes or 0.0),
+        to_minutes=float(payload["duration_minutes"]),
+        from_tss=round(float(row.target_tss), 1),
+        to_tss=float(payload["target_tss"]),
+        payload=payload,
+    )
+
+
+def _classify(
+    rows: list[Any],
+    *,
+    entries: dict[str, dict[str, Any]],
+    race_dates: set[str],
+    resolver: ResolverProtocol | None,
+    goal: GoalType,
+    factor: float,
+    reason_phrase: str,
+) -> tuple[list[SessionChange], list[SessionNote], list[SessionNote]]:
+    """Sort the window's rows, rebuilding every one this verb may rewrite.
+
+    Returns:
+        ``(changes, unchanged, untouched)``.
+    """
+    changes: list[SessionChange] = []
+    unchanged: list[SessionNote] = []
+    open_rows, untouched = _rewritable(rows, entries, race_dates)
+    for row, entry, activity in open_rows:
         index = _own_set(row, entry, activity, resolver, goal)
         payload = _rebuild(
             row, entry, activity, factor, reason_phrase, resolver, goal, index
         )
         if _is_noop(row, payload):
-            unchanged.append(
-                _note(row, title, _unchanged_reason(activity, base * factor, resolver))
-            )
+            base = row.duration_target_minutes or row.duration_minutes
+            reason = _unchanged_reason(activity, base * factor, resolver)
+            unchanged.append(_note(row, _title(row), reason))
             continue
-        changes.append(
-            SessionChange(
-                session_id=int(row.id),
-                slot_id=str(row.slot_id),
-                date=str(row.date),
-                weekday=date.fromisoformat(str(row.date)).strftime("%a"),
-                sport=str(row.sport),
-                title=title,
-                is_hard=bool(activity.hardness.is_hard_overall),
-                from_minutes=float(row.duration_minutes or 0.0),
-                to_minutes=float(payload["duration_minutes"]),
-                from_tss=round(float(row.target_tss), 1),
-                to_tss=float(payload["target_tss"]),
-                payload=payload,
-            )
-        )
+        changes.append(_change(row, activity, payload))
     return changes, unchanged, untouched
+
+
+@dataclass(frozen=True, slots=True)
+class StoredWindow:
+    """The active plan's sessions in a span of days, ready to rebuild.
+
+    Attributes:
+        plan: The active plan row.
+        entries: The plan's solve entries by slot id.
+        resolver: The athlete's live thresholds, or None without any.
+        rows: The ``plan_sessions`` rows dated inside the span.
+        race_dates: The plan's race days, which no rebuild touches.
+    """
+
+    plan: Any
+    entries: dict[str, dict[str, Any]]
+    resolver: LoadMetricContext | None
+    rows: list[Any]
+    race_dates: set[str]
+
+
+def load_window(repos: PlannerRepos, start: date, end: date) -> StoredWindow:
+    """Read what a rebuild of the sessions from ``start`` to ``end`` needs.
+
+    Raises:
+        ValueError: No active plan, or intervals.icu thresholds are
+            unavailable while the plan itself was built with thresholds.
+    """
+    active = repos.plan.get_active()
+    if active is None:
+        raise ValueError(NO_ACTIVE_PLAN_MESSAGE)
+
+    solve = read_solve_payload(active)
+    entries = {
+        str(entry["slot_id"]): entry
+        for entry in (solve.get("sessions") or [])
+        if isinstance(entry, dict) and entry.get("slot_id")
+    }
+    resolver = get_planner_load_context(repos)
+    if resolver is None and _plan_used_thresholds(active):
+        # activity.build bakes absolute pace/watt/bpm targets into the steps
+        # from the resolver, so rebuilding without one would silently swap
+        # this week's personalized targets for bare zone numbers — and push
+        # that to the athlete's device.
+        raise ValueError(_RESOLVER_REFUSAL)
+    ensure_registry_loaded()
+    return StoredWindow(
+        plan=active,
+        entries=entries,
+        resolver=resolver,
+        rows=repos.plan.get_sessions_by_date_range(
+            active.id, start.isoformat(), end.isoformat()
+        ),
+        race_dates={
+            str(race["race_date"])
+            for race in plan_races(solve)
+            if not is_maintenance_goal(GoalType(str(race["goal_type"])))
+        },
+    )
 
 
 def plan_week_adjustment(
@@ -459,46 +542,19 @@ def plan_week_adjustment(
         ValueError: No active plan, or intervals.icu thresholds are
             unavailable while the plan itself was built with thresholds.
     """
-    active = repos.plan.get_active()
-    if active is None:
-        raise ValueError(NO_ACTIVE_PLAN_MESSAGE)
-
-    solve = read_solve_payload(active)
-    entries = {
-        str(entry["slot_id"]): entry
-        for entry in (solve.get("sessions") or [])
-        if isinstance(entry, dict) and entry.get("slot_id")
-    }
-    resolver = get_planner_load_context(repos)
-    if resolver is None and _plan_used_thresholds(active):
-        # activity.build bakes absolute pace/watt/bpm targets into the steps
-        # from the resolver, so rebuilding without one would silently swap
-        # this week's personalized targets for bare zone numbers — and push
-        # that to the athlete's device.
-        raise ValueError(_RESOLVER_REFUSAL)
-
     end = through or next_monday(today) - timedelta(days=1)
-    rows = repos.plan.get_sessions_by_date_range(
-        active.id, today.isoformat(), end.isoformat()
-    )
-    race_dates = {
-        str(race["race_date"])
-        for race in plan_races(solve)
-        if not is_maintenance_goal(GoalType(str(race["goal_type"])))
-    }
-
-    ensure_registry_loaded()
+    window = load_window(repos, today, end)
     changes, unchanged, untouched = _classify(
-        rows,
-        entries=entries,
-        race_dates=race_dates,
-        resolver=resolver,
-        goal=GoalType(str(active.goal_type)),
+        window.rows,
+        entries=window.entries,
+        race_dates=window.race_dates,
+        resolver=window.resolver,
+        goal=GoalType(str(window.plan.goal_type)),
         factor=factor,
         reason_phrase=reason_phrase,
     )
     return WeekAdjustment(
-        plan=active,
+        plan=window.plan,
         window=(today, end),
         changes=changes,
         unchanged=unchanged,
@@ -619,6 +675,59 @@ def _totals(adjustment: WeekAdjustment) -> dict[str, Any]:
     }
 
 
+def _edited_caveat(
+    repos: PlannerRepos, adjustment: WeekAdjustment, client: Any | None
+) -> str | None:
+    """Name the sessions of a rescale the athlete rewrote on intervals.icu.
+
+    Applying the rescale writes each changed session's event again, and
+    with it what the athlete changed there; a replan asks first for the
+    same reason.
+
+    Args:
+        repos: Repository container.
+        adjustment: The computed rescale.
+        client: intervals.icu client, or ``None`` when unconfigured.
+
+    Returns:
+        The sentence to relay, or ``None`` when no changed session was
+        edited or the calendar cannot be read.
+    """
+    if client is None:
+        return None
+    start, through = adjustment.window
+    changed = {change.session_id: change for change in adjustment.changes}
+    pushed: dict[str, SessionChange] = {}
+    events = []
+    for row in repos.plan.get_sessions_by_date_range(
+        adjustment.plan.id, start.isoformat(), through.isoformat()
+    ):
+        raw = getattr(row, "pushed_event_json", None)
+        if row.id in changed and raw:
+            events.append(json.loads(raw))
+            pushed[events[-1]["external_id"]] = changed[row.id]
+    pad = timedelta(days=READBACK_PAD_DAYS)
+    try:
+        diffs = readback_diff(
+            client, adjustment.plan.id, events, (start - pad, through + pad)
+        )
+    except Exception as exc:  # a read-back failure must not block the preview
+        logger.warning("intervals.icu read-back failed for the week: %s", exc)
+        return None
+    names = []
+    for diff in diffs:
+        change = pushed[diff.external_id]
+        day = date.fromisoformat(change.date)
+        names.append(f"{change.title} on {day:%A} {day.day} {day:%B}")
+    if not names:
+        return None
+    listed = " and ".join([", ".join(names[:-1]), names[-1]] if names[1:] else names)
+    return (
+        f"{listed} {'carry' if names[1:] else 'carries'} your own changes on "
+        "intervals.icu. Applying this replaces them with the plan's version."
+    )
+
+
 def _response(
     *,
     status: str,
@@ -627,6 +736,7 @@ def _response(
     confirm: bool,
     message: str,
     push: dict[str, Any] | None,
+    edited: str | None = None,
 ) -> dict[str, Any]:
     """Build the single wire shape the preview and the apply both answer with.
 
@@ -637,6 +747,8 @@ def _response(
         confirm: Whether this call was allowed to write.
         message: The server-authored headline sentence.
         push: The push status block, or None when nothing was pushed.
+        edited: The sentence naming the sessions the athlete rewrote on
+            intervals.icu, or None.
 
     Returns:
         The tool payload.
@@ -652,6 +764,8 @@ def _response(
     if push is not None and push["status"] != "ok":
         caveats.append(str(push["message"]))
         caveats.append(_PUSH_CAVEAT)
+    if edited is not None:
+        caveats.append(edited)
 
     return {
         "status": status,
@@ -739,6 +853,7 @@ def adjust_current_week(
             confirm=confirm,
             message=_PREVIEW_MESSAGE,
             push=None,
+            edited=_edited_caveat(repos, adjustment, client),
         )
 
     push = _apply(repos=repos, adjustment=adjustment, client=client)

@@ -23,7 +23,7 @@ import { closeSheetPage, openSheetPage } from '../../components/sheet_pages.js';
 import { renderPlanEditor } from '../../components/plan_editor.js';
 import {
   needsPushNotice, pushToastText, renderPushNotice, renderReplanDiff, renderSyncChip,
-  renderSyncOverwriteBody, renderSyncStatus,
+  renderSyncOverwriteBody, renderSyncStatus, renderTargetsChip,
 } from '../../components/push_status.js';
 import { openMemoryPanel } from '../../components/memory_panel.js';
 import { legalLinksHtml, openSettingsPanel, settingsIcon } from '../../components/settings_panel.js';
@@ -41,7 +41,7 @@ import {
   archivePlan as sharedArchivePlan, handleTrailProfileInput,
   deleteAdHocSession as sharedDeleteAdHocSession,
   pairActivity as sharedPairActivity, unlinkActivity as sharedUnlinkActivity,
-  showInputsPanel,
+  showInputsPanel, updateTargets as sharedUpdateTargets,
   fillActivityDebrief, fillActivityTrace, applyRaceChip,
   takesFor, hasTake, requestActivityTake, saveActivityVerdict, compareRoutePrompt,
   briefsFor, findRace, fillBrief, requestBrief, holdLanding, afterSheets,
@@ -76,6 +76,7 @@ export function mount(root) {
     push: null,               // last failed/skipped intervals.icu write
     pushRetry: true,          // whether that write can be re-pushed
     sync: null,               // GET /api/planner/sync-status, refreshed on plan reads
+    targets: null,            // coming cards on thresholds that have moved, read with it
   };
 
   root.innerHTML = `
@@ -260,10 +261,10 @@ export function mount(root) {
         <button type="button" class="cbm-btn-accent" data-action="apply-plan">Apply</button>
       </div>`;
     }
-    const chip = renderSyncChip(ui.sync);
-    const chipRow = chip
-      ? `<div class="cbm-sync-row">${chip}</div>`
-      : '';
+    const chipRow = [renderSyncChip(ui.sync), renderTargetsChip(ui.targets)]
+      .filter(Boolean)
+      .map((chip) => `<div class="cbm-sync-row">${chip}</div>`)
+      .join('');
     // compact: 'intervals.icu · in sync' measured 100-120px against 88px of
     // slack beside Refresh at 375px.
     els.sync.innerHTML = renderSyncStatus(ui.sync, { compact: true });
@@ -631,7 +632,9 @@ export function mount(root) {
     els.inputsBody.innerHTML = '<div style="color:var(--cb-text-muted);font-size:var(--cb-fs-body);padding:20px 0">Loading…</div>';
     try {
       const payload = await api.getInputs();
-      showInputsPanel(els.inputsBody, payload);
+      // A saved threshold can leave the coming cards behind it: re-read
+      // that, so the plan header offers the update.
+      showInputsPanel(els.inputsBody, payload, () => refreshSync().then(renderStrips));
     } catch (err) {
       showInputsPanel(els.inputsBody, { available: false, reason: err.message });
     }
@@ -1131,6 +1134,7 @@ export function mount(root) {
       case 'apply-plan': applyPlan(); break;
       case 'replan': startReplan(); break;
       case 'push-again': case 'sync-plan': pushAgain(); break;
+      case 'update-targets': sharedUpdateTargets(store, ui, renderAll, { notePush, confirmVariant: 'sheet' }); break;
       case 'dismiss-push': ui.push = null; renderStrips(); break;
       case 'discard-plan': {
         ui.preview = null;

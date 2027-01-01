@@ -232,7 +232,17 @@ Status legend: `[x]` holds · `[!]` violated (see Known violations) · `[~]` par
   extra session (`tests/planning/test_session_card.py`), so at unchanged
   thresholds a restore MUST give back every session of a plan as it was
   (`test_a_restore_changes_no_week_of_a_whole_plan`), and a trimmed or
-  restored swap or extra keeps its sentence (`TestRequestNote`). An extra's
+  restored swap or extra keeps its sentence (`TestRequestNote`). A card MUST
+  follow a moved threshold only when the athlete asks: `update_targets`
+  (`endury/planning/update_targets.py`) rebuilds every coming session whose
+  `built_on` (without one: the thresholds the plan was made on) differs from
+  the live thresholds, from the same record and at the trim its intent
+  carries, so a ride or run changes its targets only and a swim, booked in
+  minutes, its metres; it reads an unrecorded set on the thresholds the
+  session was built on, where a swim's layout still fits
+  (`tests/planning/test_update_targets.py`). Until then a card showed the old
+  watts while its workout, pushed as percentages, followed the new
+  threshold. An extra's
   booked minutes are the length its card came out at (a request beyond the
   card's range is cut to it), so a trim scales from the card;
   a plan stored before keeps its rounded minutes until it is replanned. One

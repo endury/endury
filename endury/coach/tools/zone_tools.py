@@ -144,8 +144,10 @@ def make_zone_tools(intervals_client: IntervalsClient) -> list:
     ) -> str:
         """Set the athlete's thresholds for one sport on intervals.icu.
 
-        Thresholds live on intervals.icu, and every later session's pace,
-        heart-rate and power targets are read from them. Offer this after a
+        Thresholds live on intervals.icu. A session already in the plan
+        keeps the pace, heart-rate and power targets of the thresholds it
+        was built on until the athlete chooses Update targets on the
+        calendar, which shows it once a saved value differs. Offer this after a
         fitness-test readout (``get_session_vs_actual``'s
         ``suggested_thresholds``), after ``estimate_threshold_from_race``,
         or when the athlete gives you a number (a lab test, or the lactate
@@ -225,8 +227,10 @@ def make_zone_tools(intervals_client: IntervalsClient) -> list:
                     "changes": changes,
                     "updated_types": types,
                     "message": (
-                        f"Saved on intervals.icu ({', '.join(types)}). Every later "
-                        "session's targets read the new values."
+                        f"Saved on intervals.icu ({', '.join(types)}). Coming "
+                        "sessions keep their old targets until the athlete "
+                        "chooses Update targets, which the calendar shows when "
+                        "any are affected."
                     ),
                 }
             )

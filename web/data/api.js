@@ -34,7 +34,8 @@ const CONNECT_OWNED = 'This account is connected through intervals.icu on anothe
 // The RPCs that write to intervals.icu or the store — refused up front in a
 // read-only tab rather than half-run.
 const MUTATING = new Set([
-  'planner_commit', 'planner_delete', 'planner_push', 'replan', 'reschedule_session',
+  'planner_commit', 'planner_delete', 'planner_push', 'planner_update_targets', 'replan',
+  'reschedule_session',
   'pair_activity', 'unlink_activity', 'put_self_assessment', 'put_memory', 'chat', 'apply_proposal',
   'delete_ad_hoc_workout', 'put_thresholds', 'save_activity_take', 'put_activity_verdict',
 ]);
@@ -369,3 +370,5 @@ export const plannerPush = () => call('planner_push');
 /* How the active plan's upcoming sessions stand on intervals.icu:
    {available, summary:{...}, out_of_sync, sessions:{slot_id:{state,...}}}. */
 export const plannerSyncStatus = () => call('planner_sync_status');
+export const plannerTargetsStatus = () => call('planner_targets_status');
+export const plannerUpdateTargets = (confirm = false) => call('planner_update_targets', { confirm });
