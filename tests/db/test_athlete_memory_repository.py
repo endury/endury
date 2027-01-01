@@ -25,12 +25,13 @@ def test_a_fresh_database_holds_an_empty_document(repo):
     assert memory.updated_at is not None
 
 
-def test_set_replaces_the_document_and_stamps_it(repo):
+def test_set_replaces_the_document_and_stamps_it(repo, monkeypatch):
+    monkeypatch.setenv("COACHING_BUDDY_SIM_DATE", "2026-09-01")
     repo.set("## Goals & races\n- 2026-10-04 Berlin Marathon")
 
     memory = repo.get()
     assert memory.content == "## Goals & races\n- 2026-10-04 Berlin Marathon"
-    assert memory.updated_at.startswith("2026-")
+    assert memory.updated_at.startswith("2026-09-01")
 
 
 def test_a_write_snapshots_the_version_it_replaces(repo):
